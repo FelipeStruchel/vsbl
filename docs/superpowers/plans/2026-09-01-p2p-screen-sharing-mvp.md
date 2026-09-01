@@ -29,11 +29,7 @@
   - server→client `error-msg` `{ code: string, message: string }`
   - Slug format (server-enforced and client-generated): `^[a-z0-9-]{6,64}$`.
 - **TDD:** Tasks 1–4 have automated tests written first. Tasks 5–6 are browser-glue and use a **Manual verification** step (per spec §10 — Playwright e2e is a deferred follow-up). Tasks 7–9 verify with CLI commands. Task 10 is the operational deploy + acceptance walk.
-- **Commit after every task.** Conventional-commit style. End commit messages with:
-  ```
-  Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-  Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
-  ```
+- **Commit after every task.** Conventional-commit style. No `Co-Authored-By` line and no session-URL trailer in commit messages or PR descriptions.
 
 ---
 
@@ -311,9 +307,6 @@ Expected: PASS — all 9 tests in `rooms.test.ts`.
 git add signaling/
 git commit -m "$(cat <<'EOF'
 feat(signaling): room registry with host designation and isolation
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -439,9 +432,6 @@ Expected: PASS — `rooms.test.ts` + `turn.test.ts`.
 git add signaling/src/turn.ts signaling/test/turn.test.ts
 git commit -m "$(cat <<'EOF'
 feat(signaling): ephemeral HMAC TURN credential minting
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -700,9 +690,6 @@ Expected: build succeeds, curl prints `200`.
 git add signaling/
 git commit -m "$(cat <<'EOF'
 feat(signaling): socket.io relay server with room lifecycle + Dockerfile
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -957,9 +944,6 @@ Note: Step 12 will fail until `src/main.ts` exists. Create a one-line placeholde
 git add web/
 git commit -m "$(cat <<'EOF'
 feat(web): vite scaffold, wire-protocol types, pure slug/ICE helpers
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -1102,9 +1086,6 @@ Expected: build succeeds; `dist/` contains `index.html` + hashed JS/CSS.
 git add web/src/ui.ts web/src/main.ts
 git commit -m "$(cat <<'EOF'
 feat(web): landing page, room routing, and the autoplay-gesture gate
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -1528,9 +1509,6 @@ Expected: build succeeds with all modules bundled.
 git add web/src/
 git commit -m "$(cat <<'EOF'
 feat(web): end-to-end WebRTC — signaling client, peer hub, capture, render
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -1640,9 +1618,6 @@ Expected: lines showing `success`, packet counters incrementing, and **no** `401
 git add coturn/ docker-compose.yml .env.example
 git commit -m "$(cat <<'EOF'
 feat(infra): coturn STUN/TURN service with ephemeral-secret auth
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -1778,9 +1753,6 @@ sed -i 's/^DOMAIN=.*/DOMAIN=vmi3248034.contaboserver.net/' .env
 git add Caddyfile caddy/ .dockerignore docker-compose.yml
 git commit -m "$(cat <<'EOF'
 feat(infra): Caddy edge (TLS + static + WS proxy) and full compose stack
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -1980,9 +1952,6 @@ ICE-restart, separate mic channel, mobile tuning, TURN over TLS on :5349.
 git add scripts/ DEPLOY.md README.md
 git commit -m "$(cat <<'EOF'
 docs: smoke script, VPS deploy runbook, and README
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
 EOF
 )"
 ```
@@ -2051,10 +2020,6 @@ Expected: `smoke: all checks passed`.
 git add -A
 git commit -m "$(cat <<'EOF'
 chore: deploy fixes and nginx config snapshot from VPS cutover
-
-Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_01DpFQte3b1GqYJbR3pFmiXW
-EOF
 )"
 ```
 
