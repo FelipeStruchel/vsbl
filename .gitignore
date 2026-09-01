@@ -1,0 +1,6 @@
+.env
+node_modules/
+web/dist/
+backup/
+*.log
+.DS_Store
