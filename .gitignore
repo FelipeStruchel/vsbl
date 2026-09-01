@@ -1,6 +1,7 @@
 .env
 node_modules/
 web/dist/
+signaling/dist/
 backup/
 *.log
 .DS_Store
