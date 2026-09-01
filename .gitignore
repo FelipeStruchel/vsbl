@@ -4,3 +4,4 @@ web/dist/
 backup/
 *.log
 .DS_Store
+.superpowers/
