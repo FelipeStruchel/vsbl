@@ -23,6 +23,18 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
         socket.emit("error-msg", { code: "bad-slug", message: "invalid room slug" });
         return;
       }
+      // A socket already in another room is moved: tear the old membership down
+      // first so it is not left behind as a phantom peer (which would keep the
+      // room alive and poison host election).
+      const prev = rooms.roomOf(socket.id);
+      if (prev !== undefined && prev !== slug) {
+        rooms.leave(socket.id);
+        void socket.leave(prev);
+        socket.to(prev).emit("peer-left", { id: socket.id });
+      }
+      // A same-slug re-join (client reconnect) must still get a fresh
+      // room-joined, but must not re-announce the peer to the room.
+      const isNewMember = rooms.roomOf(socket.id) !== slug;
       const self = rooms.join(slug, socket.id);
       void socket.join(slug);
       socket.emit("room-joined", {
@@ -31,7 +43,7 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
         peers: rooms.peers(slug).filter((p) => p.id !== socket.id),
         iceServers: buildIceServers(cfg.turnHost, cfg.turnSecret, cfg.turnTtlSeconds, Date.now()),
       });
-      socket.to(slug).emit("peer-joined", { id: socket.id, isHost: self.isHost });
+      if (isNewMember) socket.to(slug).emit("peer-joined", { id: socket.id, isHost: self.isHost });
     });
 
     socket.on("signal", (payload: { to?: unknown; data?: unknown } = {}) => {

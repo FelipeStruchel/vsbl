@@ -110,4 +110,51 @@ describe("signaling server", () => {
     const err = await once<any>(a, "error-msg");
     expect(err.code).toBe("bad-slug");
   });
+
+  it("moves a switching socket out of its previous room", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "room-one" });
+    await once(a, "room-joined");
+    const b = await connect();
+    b.emit("join-room", { slug: "room-one" });
+    await once(b, "room-joined");
+    await once(a, "peer-joined");
+
+    const bId = b.id;
+    const left = once<any>(a, "peer-left");
+    b.emit("join-room", { slug: "room-two" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(true);
+    expect(bj.peers).toEqual([]);
+    expect((await left).id).toBe(bId);
+
+    // empty room-one out, then a fresh joiner must own it and see nobody
+    a.emit("join-room", { slug: "room-three" });
+    await once(a, "room-joined");
+    const c = await connect();
+    c.emit("join-room", { slug: "room-one" });
+    const cj = await once<any>(c, "room-joined");
+    expect(cj.isHost).toBe(true);
+    expect(cj.peers).toEqual([]);
+  });
+
+  it("re-sends room-joined on a same-slug re-join without re-announcing the peer", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    const aj = await once<any>(a, "room-joined");
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    await once(b, "room-joined");
+    await once(a, "peer-joined");
+
+    let reannounced = false;
+    a.on("peer-joined", () => { reannounced = true; });
+
+    b.emit("join-room", { slug: "game-room" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(false);
+    expect(bj.peers.map((p: any) => p.id)).toEqual([aj.selfId]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reannounced).toBe(false);
+  });
 });
