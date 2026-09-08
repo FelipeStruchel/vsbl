@@ -51,3 +51,47 @@ export function setStatus(root: HTMLElement, text: string): void {
   const el = root.querySelector<HTMLElement>("#status");
   if (el) el.textContent = text;
 }
+
+export interface Tile {
+  root: HTMLElement;
+  video: HTMLVideoElement;
+  showReconnect: (onClick: () => void) => void;
+  clearReconnect: () => void;
+  remove: () => void;
+}
+
+export function ensureTile(container: HTMLElement, peerId: string): Tile {
+  let el = container.querySelector<HTMLElement>(`[data-peer="${peerId}"]`);
+  if (!el) {
+    el = document.createElement("div");
+    el.className = "tile";
+    el.dataset.peer = peerId;
+    el.innerHTML = `
+      <video autoplay playsinline></video>
+      <div class="controls">
+        <input type="range" min="0" max="1" step="0.05" value="1" class="vol" />
+        <button class="fs" title="tela cheia">⛶</button>
+        <button class="rc" hidden>reconectar</button>
+      </div>`;
+    container.appendChild(el);
+    const v = el.querySelector("video")!;
+    el.querySelector<HTMLInputElement>(".vol")!.oninput = (e) => {
+      v.volume = Number((e.target as HTMLInputElement).value);
+    };
+    el.querySelector<HTMLButtonElement>(".fs")!.onclick = () => {
+      void v.requestFullscreen?.();
+    };
+  }
+  const video = el.querySelector("video")!;
+  const rc = el.querySelector<HTMLButtonElement>(".rc")!;
+  return {
+    root: el,
+    video,
+    showReconnect: (onClick) => {
+      rc.hidden = false;
+      rc.onclick = () => { rc.hidden = true; onClick(); };
+    },
+    clearReconnect: () => { rc.hidden = true; },
+    remove: () => el!.remove(),
+  };
+}
