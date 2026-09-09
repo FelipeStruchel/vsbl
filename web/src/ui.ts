@@ -57,6 +57,8 @@ export interface Tile {
   video: HTMLVideoElement;
   showReconnect: (onClick: () => void) => void;
   clearReconnect: () => void;
+  /** Design §7.4 — show/hide the "clique para ativar o áudio" overlay. */
+  setNeedsGesture: (needed: boolean) => void;
   remove: () => void;
 }
 
@@ -68,6 +70,7 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
     el.dataset.peer = peerId;
     el.innerHTML = `
       <video autoplay playsinline></video>
+      <button class="gesture" hidden>clique para ativar o áudio</button>
       <div class="controls">
         <input type="range" min="0" max="1" step="0.05" value="1" class="vol" />
         <button class="fs" title="tela cheia">⛶</button>
@@ -81,9 +84,21 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
     el.querySelector<HTMLButtonElement>(".fs")!.onclick = () => {
       void v.requestFullscreen?.();
     };
+    const g = el.querySelector<HTMLButtonElement>(".gesture")!;
+    g.onclick = () => {
+      v.play()
+        .then(() => {
+          delete v.dataset.needsGesture;
+          g.hidden = true;
+        })
+        .catch(() => {
+          // Ainda bloqueado — mantém o overlay para uma nova tentativa.
+        });
+    };
   }
   const video = el.querySelector("video")!;
   const rc = el.querySelector<HTMLButtonElement>(".rc")!;
+  const gesture = el.querySelector<HTMLButtonElement>(".gesture")!;
   return {
     root: el,
     video,
@@ -92,6 +107,7 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
       rc.onclick = () => { rc.hidden = true; onClick(); };
     },
     clearReconnect: () => { rc.hidden = true; },
+    setNeedsGesture: (needed) => { gesture.hidden = !needed; },
     remove: () => el!.remove(),
   };
 }

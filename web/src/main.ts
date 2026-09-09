@@ -1,7 +1,7 @@
 import { genSlug, parseRoom, buildRTCConfiguration } from "./ice.js";
 import { Signaling } from "./signaling.js";
 import { PeerHub } from "./rtc.js";
-import { startCapture, getActiveStream, stopCapture } from "./host.js";
+import { startCapture, getActiveStream, stopCapture, onCaptureEnded } from "./host.js";
 import { attachStream } from "./viewer.js";
 import {
   renderLanding, renderRoomShell, markEntered, setStatus, ensureTile,
@@ -29,9 +29,16 @@ function enterRoom(slug: string): void {
       (to, data) => signaling.signal(to, data),
       {
         onTrack: (peerId, stream) => {
-          void attachStream(ensureTile(tiles, peerId).video, stream);
+          // The only place a tile is born: a tile means an inbound stream.
+          const tile = ensureTile(tiles, peerId);
+          void attachStream(tile.video, stream).then(() => {
+            // §7.4 — autoplay refused ⇒ offer the "clique para ativar o áudio" overlay.
+            tile.setNeedsGesture(tile.video.dataset.needsGesture === "true");
+          });
         },
         onState: (peerId, state) => {
+          // Never creates a tile: no inbound stream, no tile, nothing to show.
+          if (!tiles.querySelector<HTMLElement>(`[data-peer="${peerId}"]`)) return;
           const tile = ensureTile(tiles, peerId);
           if (state === "failed" || state === "disconnected") {
             tile.showReconnect(() => reconnect(peerId));
@@ -52,20 +59,32 @@ function enterRoom(slug: string): void {
     }
   };
 
+  // §7.2 — the browser's native "Stop sharing" ends the track without touching any
+  // connectionState, so the host must close the peer connections itself; that close
+  // is what makes each viewer's connectionstatechange fire.
+  onCaptureEnded(() => {
+    hub?.closeAll();
+    setStatus(app, "compartilhamento encerrado");
+  });
+
   signaling.on("room-joined", async (m) => {
     selfIsHost = m.isHost;
-    hub = makeHub(m.iceServers);
+    // Re-entrant: a re-join must not orphan the previous hub's peer connections.
+    hub?.closeAll();
+    const h = makeHub(m.iceServers);
+    hub = h;
     setStatus(app, m.isHost ? "host — conectado" : "viewer — conectado");
-    if (m.isHost) {
+    if (!m.isHost) return;
+    if (!getActiveStream()) {
       try {
         await startCapture();
       } catch {
         setStatus(app, "captura de tela negada — recarregue para tentar de novo");
         return;
       }
-      const s = getActiveStream()!;
-      for (const p of m.peers) void hub.offer(p.id, s);
     }
+    const s = getActiveStream();
+    if (s) for (const p of m.peers) void h.offer(p.id, s);
   });
 
   signaling.on("peer-joined", (m) => {
@@ -86,13 +105,16 @@ function enterRoom(slug: string): void {
 
   signaling.on("peer-left", (m) => {
     hub?.close(m.id);
-    tiles.querySelector(`[data-peer="${m.id}"]`)?.remove();
+    ensureTile(tiles, m.id).remove();
   });
 
   signaling.on("error-msg", (m) => setStatus(app, `erro: ${m.message}`));
 
+  // socket.io fires BOTH "connect" and the manager's "reconnect" for one
+  // reconnection — only "connect" re-joins, or the room-joined handler would run
+  // twice (second capture prompt, orphaned hub).
   signaling.onConnect(() => signaling.joinRoom(slug));
-  signaling.onReconnect(() => signaling.joinRoom(slug));
+  signaling.onReconnect(() => setStatus(app, "reconectado"));
   signaling.connect();
 
   window.addEventListener("beforeunload", () => {

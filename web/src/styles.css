@@ -16,4 +16,6 @@ input { background: #1a1e24; border: 1px solid #333b47; border-radius: 8px; colo
 .tile .controls { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 8px; background: linear-gradient(transparent, rgba(0,0,0,.6)); }
 .tile .controls .vol { flex: 1; }
 .tile .controls button { padding: 4px 10px; font-size: .85rem; }
+.tile .gesture { position: absolute; inset: 0; border-radius: 0; background: rgba(0,0,0,.6); font-size: 1rem; align-items: center; justify-content: center; }
+.tile .gesture:not([hidden]) { display: flex; }
 code { background: #1a1e24; padding: 2px 6px; border-radius: 4px; }
