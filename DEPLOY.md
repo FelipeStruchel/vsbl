@@ -1,7 +1,8 @@
 # Deploy — vsbl on the Contabo VPS
 
 Target: `vmi3248034.contaboserver.net` (<IP_DA_VPS>), user `<usuario>`, ssh alias
-`minha-vps`. The stack runs rootless via Docker — only step 2 needs `sudo`.
+`minha-vps`. The stack runs rootless via Docker — only step 2 (and the nginx
+restore in **Rollback**) needs `sudo`.
 
 This is the exact cutover runbook (design spec §11 + §12). The live
 `./scripts/smoke.sh` run and the §14 acceptance walk happen here **on the VPS** —
@@ -139,8 +140,9 @@ sudo systemctl enable --now nginx
 ```
 
 nginx config was only stopped/disabled, never modified, so it returns as-is. If you
-applied the step-5 cert stopgap, `git checkout Caddyfile docker-compose.yml` first so
-the rollback leaves a clean tree.
+applied the step-5 cert stopgap, first revert your manual edits to `Caddyfile` /
+`docker-compose.yml` (or re-run the step-3 `rsync` from your workstation to restore
+them) so the rollback leaves a clean tree.
 
 ## Hardening addendum — coturn relay denylist (recommended)
 
