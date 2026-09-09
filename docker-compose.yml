@@ -1,4 +1,25 @@
 services:
+  caddy:
+    build: { context: ., dockerfile: caddy/Dockerfile }
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on: [signaling]
+    restart: unless-stopped
+
+  signaling:
+    build: ./signaling
+    expose: ["8080"]
+    environment:
+      TURN_SECRET: ${TURN_SECRET}
+      TURN_HOST: ${DOMAIN}
+      TURN_TTL_SECONDS: "43200"
+    restart: unless-stopped
+
   coturn:
     image: coturn/coturn:4.6-alpine
     network_mode: host
@@ -8,3 +29,7 @@ services:
       -c /etc/coturn/turnserver.conf
       --static-auth-secret=${TURN_SECRET}
     restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
