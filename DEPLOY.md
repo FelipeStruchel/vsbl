@@ -144,17 +144,15 @@ applied the step-5 cert stopgap, first revert your manual edits to `Caddyfile` /
 `docker-compose.yml` (or re-run the step-3 `rsync` from your workstation to restore
 them) so the rollback leaves a clean tree.
 
-## Hardening addendum — coturn relay denylist (recommended)
+## Hardening addendum — coturn relay denylist
 
-`coturn/turnserver.conf` ships **without** a relay denylist. On this internet-facing
-VPS the shared-secret TURN server would otherwise relay packets to any peer address a
-client asks for — including the VPS's own loopback, private, and Docker networks.
-Add a peer denylist before the server sees real traffic, either as a
-`coturn/turnserver.conf` edit committed as a follow-up, or as an override appended to
-the `command:` of the `coturn` service in `docker-compose.yml`:
+`coturn/turnserver.conf` ships **with** a relay denylist baked in. Without it, on
+this internet-facing VPS the shared-secret TURN server would otherwise relay
+packets to any peer address a client asks for — including the VPS's own loopback,
+private, and Docker networks:
 
 ```ini
-# coturn/turnserver.conf — append
+# coturn/turnserver.conf
 denied-peer-ip=10.0.0.0-10.255.255.255
 denied-peer-ip=172.16.0.0-172.31.255.255
 denied-peer-ip=192.168.0.0-192.168.255.255
@@ -162,6 +160,5 @@ denied-peer-ip=169.254.0.0-169.254.255.255
 no-multicast-peers
 ```
 
-This is a recommended hardening step, **not** a deploy blocker — the §14 acceptance
-criteria pass without it — but it should land before the server is exposed to real
-users.
+The §14 acceptance criteria pass with or without it, but it ships enabled from the
+start so the server is never exposed to real users without it.

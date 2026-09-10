@@ -64,6 +64,7 @@ function enterRoom(slug: string): void {
   // is what makes each viewer's connectionstatechange fire.
   onCaptureEnded(() => {
     hub?.closeAll();
+    stopCapture();
     setStatus(app, "compartilhamento encerrado");
   });
 
