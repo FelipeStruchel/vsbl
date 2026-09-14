@@ -5,6 +5,11 @@
 		reverse_proxy signaling:8080
 	}
 
+	handle_path /download/* {
+		root * /srv-downloads
+		file_server
+	}
+
 	handle {
 		root * /srv
 		try_files {path} /index.html

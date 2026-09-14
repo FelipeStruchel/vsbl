@@ -25,6 +25,8 @@ export class Signaling {
     this.socket.on(event as string, cb as (...args: unknown[]) => void);
   }
 
-  joinRoom(slug: string): void { this.socket.emit("join-room", { slug }); }
+  joinRoom(slug: string, password?: string): void {
+    this.socket.emit("join-room", password === undefined ? { slug } : { slug, password });
+  }
   signal(to: string, data: unknown): void { this.socket.emit("signal", { to, data }); }
 }

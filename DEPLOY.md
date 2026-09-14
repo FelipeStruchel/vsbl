@@ -104,9 +104,16 @@ set -a; source .env; set +a       # exports DOMAIN + TURN_SECRET for step 4 of t
 
 Expected final line: `smoke: all checks passed`. `DOMAIN` defaults to
 `vmi3248034.contaboserver.net`; `CURL_OPTS` defaults to `-fsS` (public CA cert — use
-`-fsS -k` only against a local self-signed stack). The script needs `docker` and
-`node` on the VPS and runs throwaway `coturn/coturn:4.6-alpine` containers on the
-host network for the STUN/TURN checks.
+`-fsS -k` only against a local self-signed stack). The script only needs `docker`
+and `curl` on the VPS — it runs throwaway `coturn/coturn:4.6-alpine` and
+`node:24-alpine` containers on the host network for the STUN/TURN checks, so no
+host-level Node.js install is required.
+
+**Note:** since `DOMAIN` is this VPS's own hostname, running the script *on this
+VPS* resolves `DOMAIN` to `127.0.1.1` via `/etc/hosts` for the STUN/TURN checks —
+coturn correctly refuses to relay to a loopback peer, so check 4 only proves the
+shared secret and allocation succeed, not a full two-peer relay. The real relay
+path is exercised by two independent browsers in the acceptance walk below.
 
 ## 7. Acceptance walk — spec §14 (two browsers in Brazil)
 

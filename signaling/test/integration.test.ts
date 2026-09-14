@@ -111,6 +111,42 @@ describe("signaling server", () => {
     expect(err.code).toBe("bad-slug");
   });
 
+  it("rejects a viewer without the room's password, then admits them with it", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "locked-room", password: "hunter2" });
+    await once(a, "room-joined");
+
+    const b = await connect();
+    b.emit("join-room", { slug: "locked-room" });
+    const err = await once<any>(b, "error-msg");
+    expect(err.code).toBe("password-required");
+
+    b.emit("join-room", { slug: "locked-room", password: "wrong" });
+    const err2 = await once<any>(b, "error-msg");
+    expect(err2.code).toBe("password-incorrect");
+
+    b.emit("join-room", { slug: "locked-room", password: "hunter2" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(false);
+  });
+
+  it("does not add a rejected joiner to the room's peer list", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "locked-room-2", password: "hunter2" });
+    const aj = await once<any>(a, "room-joined");
+
+    const b = await connect();
+    b.emit("join-room", { slug: "locked-room-2" });
+    await once(b, "error-msg");
+
+    // A fresh peer joining right after must still see only "a" -- the
+    // rejected attempt from b must not have been counted as a member.
+    const c = await connect();
+    c.emit("join-room", { slug: "locked-room-2", password: "hunter2" });
+    const cj = await once<any>(c, "room-joined");
+    expect(cj.peers.map((p: any) => p.id)).toEqual([aj.selfId]);
+  });
+
   it("moves a switching socket out of its previous room", async () => {
     const a = await connect();
     a.emit("join-room", { slug: "room-one" });

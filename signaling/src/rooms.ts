@@ -3,22 +3,35 @@ export interface PeerInfo {
   isHost: boolean;
 }
 
+export interface JoinRejected {
+  error: "password-required" | "password-incorrect";
+}
+
 interface Room {
   peers: Map<string, PeerInfo>;
+  /** Set only by whoever creates the room (the first joiner/host); a room's
+   * password is fixed for its lifetime, not changeable after creation. */
+  password: string | null;
 }
 
 export class RoomRegistry {
   private rooms = new Map<string, Room>();
   private index = new Map<string, string>(); // peerId -> slug
 
-  join(slug: string, peerId: string): PeerInfo {
+  join(slug: string, peerId: string, password?: string): PeerInfo | JoinRejected {
     let room = this.rooms.get(slug);
     if (!room) {
-      room = { peers: new Map() };
+      room = { peers: new Map(), password: password ?? null };
       this.rooms.set(slug, room);
     }
     const existing = room.peers.get(peerId);
     if (existing) return existing;
+
+    if (room.password !== null) {
+      if (password === undefined) return { error: "password-required" };
+      if (password !== room.password) return { error: "password-incorrect" };
+    }
+
     const info: PeerInfo = { id: peerId, isHost: room.peers.size === 0 };
     room.peers.set(peerId, info);
     this.index.set(peerId, slug);

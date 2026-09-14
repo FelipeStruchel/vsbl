@@ -8,6 +8,10 @@ services:
       - caddy_data:/data
       - caddy_config:/config
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # A sibling directory, outside the repo checkout, so `rsync --delete`
+      # from a deploy never touches it -- the installer is uploaded here
+      # directly and survives redeploys.
+      - ../vsbl-downloads:/srv-downloads:ro
     depends_on: [signaling]
     restart: unless-stopped
 

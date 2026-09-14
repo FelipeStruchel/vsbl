@@ -1,27 +1,82 @@
 import { genSlug, parseRoom, buildRTCConfiguration } from "./ice.js";
 import { Signaling } from "./signaling.js";
 import { PeerHub } from "./rtc.js";
-import { startCapture, getActiveStream, stopCapture, onCaptureEnded } from "./host.js";
+import { startCapture, switchVideoSource, getActiveStream, stopCapture, onCaptureEnded } from "./host.js";
 import { attachStream } from "./viewer.js";
 import {
-  renderLanding, renderRoomShell, markEntered, setStatus, ensureTile,
+  renderLanding, renderRoomShell, renderPasswordPrompt, renderHostSetup,
+  markEntered, setStatus, setViewerCount, setSwitchSourceVisible, setEmptyState, ensureTile,
 } from "./ui.js";
-import type { IceServer } from "./protocol.js";
+import type { IceServer, PeerInfo } from "./protocol.js";
+import type { QualityPreset } from "./quality.js";
 
 const app = document.getElementById("app")!;
 
-function go(path: string): void {
-  history.pushState(null, "", path);
+function go(path: string, password?: string): void {
+  // A hash fragment, not a query string: fragments are never sent to the
+  // server (so they never end up in access logs) and are stripped from the
+  // Referer header on any cross-origin request the page makes -- a query
+  // string password would leak through both.
+  const url = password ? `${path}#pwd=${encodeURIComponent(password)}` : path;
+  history.pushState(null, "", url);
   route();
 }
 
-function enterRoom(slug: string): void {
-  markEntered(app);
+function enterRoom(slug: string, initialPassword?: string): void {
   const tiles = app.querySelector<HTMLElement>("#tiles")!;
   const signaling = new Signaling(location.origin);
 
   let selfIsHost = false;
   let hub: PeerHub | null = null;
+  // Updated when the user successfully submits a password, so a later
+  // auto-reconnect (onConnect fires again) re-joins with the same one.
+  let currentPassword = initialPassword;
+  // Remembered so "switch source" can re-request the same quality/fps
+  // without asking again.
+  let currentQuality: QualityPreset | null = null;
+  let currentFps: number | null = null;
+  // isHost per peer currently in the room (excludes self) -- enough to
+  // derive "how many viewers" without any extra server support.
+  const peerRoles = new Map<string, boolean>();
+  // The host's peer id, if one is currently in the room -- lets a viewer's
+  // empty-state message say whether the host is even there to ask.
+  let hostId: string | null = null;
+  // Viewer-only: whether a live track from the host is currently attached.
+  let streaming = false;
+  // Guards against re-firing an automatic reconnect on every repeated
+  // connectionstatechange into the same failed/disconnected state.
+  const autoRetried = new Set<string>();
+
+  const updateViewerCount = (): void => {
+    const otherViewers = [...peerRoles.values()].filter((isHost) => !isHost).length;
+    setViewerCount(app, otherViewers + (selfIsHost ? 0 : 1));
+  };
+
+  const syncHostId = (): void => {
+    hostId = null;
+    for (const [id, isHost] of peerRoles) {
+      if (isHost) { hostId = id; break; }
+    }
+  };
+
+  // Viewer-only: shows an idle message whenever there's no live incoming
+  // stream, distinguishing "host not in the room" from "host connected but
+  // not sharing" -- and clears it the moment a track is attached. A manual
+  // retry is only offered when there's actually a host id to renegotiate with.
+  const updateEmptyState = (): void => {
+    if (selfIsHost || streaming) {
+      setEmptyState(app, null);
+      return;
+    }
+    const currentHostId = hostId;
+    setEmptyState(
+      app,
+      currentHostId
+        ? "Ninguém está transmitindo no momento. Peça para o host compartilhar a tela."
+        : "O host não está conectado à sala. Assim que ele entrar, a transmissão aparece aqui automaticamente.",
+      currentHostId ? () => reconnect(currentHostId) : undefined,
+    );
+  };
 
   const makeHub = (iceServers: IceServer[]) =>
     new PeerHub(
@@ -31,6 +86,8 @@ function enterRoom(slug: string): void {
         onTrack: (peerId, stream) => {
           // The only place a tile is born: a tile means an inbound stream.
           const tile = ensureTile(tiles, peerId);
+          streaming = true;
+          updateEmptyState();
           void attachStream(tile.video, stream).then(() => {
             // §7.4 — autoplay refused ⇒ offer the "clique para ativar o áudio" overlay.
             tile.setNeedsGesture(tile.video.dataset.needsGesture === "true");
@@ -39,12 +96,35 @@ function enterRoom(slug: string): void {
         onState: (peerId, state) => {
           // Never creates a tile: no inbound stream, no tile, nothing to show.
           if (!tiles.querySelector<HTMLElement>(`[data-peer="${peerId}"]`)) return;
-          const tile = ensureTile(tiles, peerId);
-          if (state === "failed" || state === "disconnected") {
-            tile.showReconnect(() => reconnect(peerId));
-          } else if (state === "connected") {
-            tile.clearReconnect();
+          if (state === "connected") {
+            autoRetried.delete(peerId);
+            streaming = true;
+            updateEmptyState();
+            return;
           }
+          // Anything other than "connected" ("disconnected", "failed",
+          // "closed", or a fresh "new"/"connecting" after a retry) means the
+          // last frame is no longer live. Measured empirically: closing the
+          // *sender's* side of a connection does NOT surface as "closed" here
+          // -- "closed" is purely local to whoever called pc.close(); what a
+          // viewer actually observes when the host stops sharing is ICE
+          // giving up, i.e. "disconnected"/"failed". Drop the stale
+          // connection and fall back to the empty-state message instead of
+          // leaving a dead frame on screen, and self-heal once automatically
+          // in case this is a recoverable hiccup.
+          ensureTile(tiles, peerId).remove();
+          hub?.close(peerId);
+          streaming = false;
+          updateEmptyState();
+          if (!autoRetried.has(peerId)) {
+            autoRetried.add(peerId);
+            reconnect(peerId);
+          }
+        },
+        onMetrics: (peerId, { rttMs, fps }) => {
+          // Same rule as onState: no tile yet means nothing to update.
+          if (!tiles.querySelector<HTMLElement>(`[data-peer="${peerId}"]`)) return;
+          ensureTile(tiles, peerId).setMetrics(rttMs, fps);
         },
       },
     );
@@ -66,29 +146,86 @@ function enterRoom(slug: string): void {
     hub?.closeAll();
     stopCapture();
     setStatus(app, "compartilhamento encerrado");
+    setSwitchSourceVisible(app, false);
   });
 
-  signaling.on("room-joined", async (m) => {
+  const switchSource = async (): Promise<void> => {
+    if (!hub || !currentQuality || currentFps === null) return;
+    try {
+      const newTrack = await switchVideoSource({
+        width: currentQuality.width,
+        height: currentQuality.height,
+        frameRate: currentFps,
+      });
+      await hub.replaceVideoTrack(newTrack);
+    } catch (err) {
+      console.error("switchVideoSource failed:", err);
+    }
+  };
+
+  const startSharing = async (h: PeerHub, quality: QualityPreset, fps: number) => {
+    markEntered(app);
+    currentQuality = quality;
+    currentFps = fps;
+    try {
+      await startCapture({ width: quality.width, height: quality.height, frameRate: fps });
+    } catch (err) {
+      console.error("getDisplayMedia failed:", err);
+      setStatus(app, "captura de tela negada — recarregue para tentar de novo");
+      return;
+    }
+    if (getActiveStream()!.getAudioTracks().length === 0) {
+      setStatus(app, "host — compartilhando (sem áudio do sistema)");
+    }
+    setSwitchSourceVisible(app, true, () => void switchSource());
+    const s = getActiveStream();
+    // peerRoles, not the peer list captured when the setup gate was
+    // rendered -- a viewer who joined while the host was still picking
+    // quality/fps would otherwise never get an offer.
+    if (s) for (const id of peerRoles.keys()) void h.offer(id, s);
+  };
+
+  signaling.on("room-joined", (m) => {
     selfIsHost = m.isHost;
     // Re-entrant: a re-join must not orphan the previous hub's peer connections.
     hub?.closeAll();
     const h = makeHub(m.iceServers);
     hub = h;
     setStatus(app, m.isHost ? "host — conectado" : "viewer — conectado");
-    if (!m.isHost) return;
-    if (!getActiveStream()) {
-      try {
-        await startCapture();
-      } catch {
-        setStatus(app, "captura de tela negada — recarregue para tentar de novo");
-        return;
-      }
+
+    peerRoles.clear();
+    for (const p of m.peers) peerRoles.set(p.id, p.isHost);
+    updateViewerCount();
+    // Fresh hub, no tiles yet -- re-evaluate from scratch rather than
+    // carrying over stale state from before the (re)join.
+    streaming = false;
+    autoRetried.clear();
+    syncHostId();
+    updateEmptyState();
+
+    if (!m.isHost) {
+      markEntered(app);
+      return;
     }
-    const s = getActiveStream();
-    if (s) for (const p of m.peers) void h.offer(p.id, s);
+    if (getActiveStream()) {
+      // Already sharing (e.g. a reconnect mid-share) -- re-offer, no need to
+      // ask for quality/fps again.
+      markEntered(app);
+      setSwitchSourceVisible(app, true, () => void switchSource());
+      const s = getActiveStream()!;
+      for (const p of m.peers) void h.offer(p.id, s);
+      return;
+    }
+    // Host, not yet sharing: let them pick quality/fps before the browser's
+    // capture-source picker opens. The gate stays visible for this step.
+    renderHostSetup(app, { onStart: (quality, fps) => void startSharing(h, quality, fps) });
   });
 
-  signaling.on("peer-joined", (m) => {
+  signaling.on("peer-joined", (m: PeerInfo) => {
+    peerRoles.set(m.id, m.isHost);
+    updateViewerCount();
+    syncHostId();
+    updateEmptyState();
     const s = getActiveStream();
     if (selfIsHost && s) void hub!.offer(m.id, s);
   });
@@ -105,16 +242,37 @@ function enterRoom(slug: string): void {
   });
 
   signaling.on("peer-left", (m) => {
+    peerRoles.delete(m.id);
+    updateViewerCount();
     hub?.close(m.id);
+    autoRetried.delete(m.id);
     ensureTile(tiles, m.id).remove();
+    if (m.id === hostId) streaming = false;
+    syncHostId();
+    updateEmptyState();
   });
 
-  signaling.on("error-msg", (m) => setStatus(app, `erro: ${m.message}`));
+  signaling.on("error-msg", (m) => {
+    if (m.code === "password-required" || m.code === "password-incorrect") {
+      renderPasswordPrompt(
+        app,
+        {
+          onSubmit: (password) => {
+            currentPassword = password;
+            signaling.joinRoom(slug, password);
+          },
+        },
+        m.code === "password-incorrect" ? "senha incorreta" : undefined,
+      );
+      return;
+    }
+    setStatus(app, `erro: ${m.message}`);
+  });
 
   // socket.io fires BOTH "connect" and the manager's "reconnect" for one
   // reconnection — only "connect" re-joins, or the room-joined handler would run
   // twice (second capture prompt, orphaned hub).
-  signaling.onConnect(() => signaling.joinRoom(slug));
+  signaling.onConnect(() => signaling.joinRoom(slug, currentPassword));
   signaling.onReconnect(() => setStatus(app, "reconectado"));
   signaling.connect();
 
@@ -128,12 +286,14 @@ function route(): void {
   const slug = parseRoom(location.pathname);
   if (!slug) {
     renderLanding(app, {
-      onCreate: () => go(`/room/${genSlug()}`),
+      onCreate: (password) => go(`/room/${genSlug()}`, password),
       onJoin: (s) => go(`/room/${s}`),
     });
     return;
   }
-  renderRoomShell(app, slug, { onEnter: () => enterRoom(slug) });
+  // See go() -- password travels in the hash fragment, not the query string.
+  const password = new URLSearchParams(location.hash.replace(/^#/, "")).get("pwd") ?? undefined;
+  renderRoomShell(app, slug, { onEnter: () => enterRoom(slug, password) });
 }
 
 window.addEventListener("popstate", route);

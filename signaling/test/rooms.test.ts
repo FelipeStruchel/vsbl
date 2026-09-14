@@ -66,4 +66,30 @@ describe("RoomRegistry", () => {
     expect(r.peers("other-room").map((p) => p.id)).toEqual(["b"]);
     expect(r.join("other-room", "b").isHost).toBe(true);
   });
+
+  it("sets a room's password from whoever creates it", () => {
+    const r = new RoomRegistry();
+    expect(r.join("game-room", "a", "secret")).toEqual({ id: "a", isHost: true });
+    expect(r.join("game-room", "b")).toEqual({ error: "password-required" });
+    expect(r.join("game-room", "b", "wrong")).toEqual({ error: "password-incorrect" });
+    expect(r.join("game-room", "b", "secret")).toEqual({ id: "b", isHost: false });
+  });
+
+  it("a room created without a password stays open", () => {
+    const r = new RoomRegistry();
+    r.join("game-room", "a");
+    expect(r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
+  });
+
+  it("a password supplied by the second joiner does not retroactively protect the room", () => {
+    const r = new RoomRegistry();
+    r.join("game-room", "a"); // room created open, no password
+    expect(r.join("game-room", "b", "whatever")).toEqual({ id: "b", isHost: false });
+  });
+
+  it("an existing member re-joining bypasses the password check", () => {
+    const r = new RoomRegistry();
+    r.join("game-room", "a", "secret");
+    expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
+  });
 });
