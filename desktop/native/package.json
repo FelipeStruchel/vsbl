@@ -1,0 +1,19 @@
+{
+  "name": "@vsbl/native-audio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows-only native addon: WASAPI process-loopback audio capture with single-app exclusion.",
+  "os": ["win32"],
+  "main": "index.js",
+  "gypfile": true,
+  "scripts": {
+    "build": "node-gyp rebuild",
+    "rebuild": "node-gyp rebuild"
+  },
+  "dependencies": {
+    "node-addon-api": "^8.0.0"
+  },
+  "devDependencies": {
+    "node-gyp": "^10.0.0"
+  }
+}

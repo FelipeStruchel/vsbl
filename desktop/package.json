@@ -1,0 +1,58 @@
+{
+  "name": "vsbl-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "vsbl native Windows host app: screen + system-audio capture with single-app exclusion, using the existing web/ signaling and WebRTC layer.",
+  "author": "Felipe Struchel",
+  "main": "main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "build:renderer": "esbuild renderer/signaling-entry.ts --bundle --outfile=renderer/signaling-bundle.js --platform=browser --format=iife --target=es2022",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dist": "npm run build:renderer && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.0",
+    "esbuild": "^0.24.0",
+    "typescript": "^7.0.2"
+  },
+  "build": {
+    "appId": "com.vsbl.desktop",
+    "productName": "vsbl",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main/**/*",
+      "preload/**/*",
+      "renderer/**/*",
+      "build/icon.ico",
+      "native/index.js",
+      "native/package.json",
+      "native/build/Release/*.node",
+      "!native/spike/**",
+      "!native/src/**",
+      "!native/binding.gyp",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "native/build/Release/*.node"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    }
+  }
+}

@@ -6,3 +6,6 @@ backup/
 *.log
 .DS_Store
 .superpowers/
+desktop/native/build/
+desktop/renderer/signaling-bundle.js
+desktop/release/
