@@ -1,0 +1,47 @@
+// desktop/renderer/vsbl-desktop.d.ts
+export {};
+
+declare global {
+  interface DesktopSource {
+    id: string;
+    name: string;
+    thumbnailDataUrl: string | null;
+  }
+  interface CommsApp {
+    pid: number;
+    exeName: string;
+  }
+  interface PlatformCheckResult {
+    supported: boolean;
+    reason: string | null;
+  }
+  interface Window {
+    vsblDesktop: {
+      listSources(): Promise<DesktopSource[]>;
+      listCommsApps(): Promise<CommsApp[]>;
+      checkPlatformSupported(): Promise<PlatformCheckResult>;
+      startAudioCapture(pid: number, exclude: boolean): void;
+      stopAudioCapture(): void;
+      onAudioEvent(
+        cb: (samples: Float32Array | null, frameCountOrError: number | string, sentAtMs: number) => void,
+      ): () => void;
+      saveFile(path: string, arrayBuffer: ArrayBuffer): Promise<boolean>;
+      copyToClipboard(text: string): void;
+      /** Added by Task 14. */
+      setWindowMode(mode: "setup" | "compact" | "expanded"): Promise<{ width: number; height: number }>;
+      /** Added by Task 14 -- fires on the main process's minimize/restore/hide/show. */
+      onVisibilityChange(cb: (visible: boolean) => void): () => void;
+      // Harness-only IPC -- unused by production code, kept here so
+      // Task 21/22's harness shim typechecks too.
+      onTestRun(cb: (params: unknown) => void): void;
+      onLatencyRun(cb: (params: unknown) => void): void;
+      onVerifyRun(cb: () => void): void;
+      reportTestDone(info: unknown): void;
+      reportTestError(message: string): void;
+      reportPickerCancelled(): void;
+      reportPickerConfirmed(selection: unknown): void;
+      reportShareStarted(info: unknown): void;
+      reportShareFailed(message: string): void;
+    };
+  }
+}
