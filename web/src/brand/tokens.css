@@ -1,0 +1,41 @@
+/* web/src/brand/tokens.css */
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/rubik/files/rubik-latin-500-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Rubik';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/rubik/files/rubik-latin-600-normal.woff2') format('woff2');
+}
+
+:root {
+  --base: #111318;
+  --panel: #1a1d24;
+  --line: #2a2e38;
+  --text: #f1f2f6;
+  --muted: #8f96a6;
+  --live: #ff5a7a;
+  --reconnecting: #ffb02e;
+
+  --room-manga: #ffb02e;
+  --room-framboesa: #ff5a8a;
+  --room-menta: #3ee6b0;
+  --room-ceu: #5bc0ff;
+  --room-uva: #9b6bff;
+
+  --radius-panel: 14px;
+  --radius-btn: 12px;
+
+  --font-display: 'Rubik', system-ui, sans-serif;
+  --font-body: system-ui, sans-serif;
+
+  /* Set at runtime to the current room's color (see room-identity.ts); this
+     default applies before a room exists (e.g. the web landing page). */
+  --accent: var(--room-manga);
+}
