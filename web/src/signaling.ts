@@ -25,6 +25,13 @@ export class Signaling {
   disconnect(): void { this.socket.disconnect(); }
   onConnect(cb: () => void): void { this.socket.on("connect", cb); }
   onReconnect(cb: () => void): void { this.socket.io.on("reconnect", cb); }
+  /** The underlying socket dropped (network loss, server restart, ...). */
+  onDisconnect(cb: (reason: string) => void): void { this.socket.on("disconnect", cb); }
+  /** A connection attempt (initial or a reconnect attempt) failed. */
+  onConnectError(cb: (err: Error) => void): void { this.socket.on("connect_error", cb); }
+  /** socket.io-client's manager is about to retry; fires repeatedly while
+   * reconnecting, before either a successful "reconnect" or giving up. */
+  onReconnectAttempt(cb: (attempt: number) => void): void { this.socket.io.on("reconnect_attempt", cb); }
 
   on<K extends keyof Handlers>(event: K, cb: Handlers[K]): void {
     this.socket.on(event as string, cb as (...args: unknown[]) => void);
