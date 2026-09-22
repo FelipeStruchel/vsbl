@@ -12,10 +12,17 @@
     "dist": "npm run build:renderer && electron-builder --win --x64"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
     "electron": "^33.0.0",
     "electron-builder": "^25.1.0",
     "esbuild": "^0.24.0",
-    "typescript": "^7.0.2"
+    "jsdom": "^29.1.1",
+    "png-to-ico": "^3.0.2",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11"
   },
   "build": {
     "appId": "com.vsbl.desktop",
@@ -64,6 +71,8 @@
     }
   },
   "dependencies": {
-    "electron-updater": "^6.8.9"
+    "electron-updater": "^6.8.9",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
   }
 }
