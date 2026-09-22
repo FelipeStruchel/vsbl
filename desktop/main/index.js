@@ -294,21 +294,45 @@ app.whenReady().then(() => {
   // rendered picker for visual review.
   const screenshotIndex = args.indexOf('--screenshot');
   if (screenshotIndex !== -1) {
-    const outPath = args[screenshotIndex + 1];
+    const outDir = args[screenshotIndex + 1];
     win.webContents.once('did-finish-load', async () => {
       try {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
           })()
         `);
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-        const image = await win.webContents.capturePage();
-        fs.writeFileSync(outPath, image.toPNG());
-        console.log('TEST_DONE', JSON.stringify({ savedTo: outPath }));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+
+        fs.mkdirSync(outDir, { recursive: true });
+        const saved = [];
+
+        async function snap(name) {
+          const image = await win.webContents.capturePage();
+          const filePath = path.join(outDir, `${name}.png`);
+          fs.writeFileSync(filePath, image.toPNG());
+          saved.push(`${name}.png`);
+        }
+
+        await snap('setup');
+
+        await win.webContents.executeJavaScript(`
+          (() => {
+            document.querySelector('.source-card').click();
+            document.getElementById('go-live-btn').click();
+          })()
+        `);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await snap('compact');
+
+        await win.webContents.executeJavaScript(`document.getElementById('toggle-expand-btn').click()`);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        await snap('expanded');
+
+        console.log('TEST_DONE', JSON.stringify({ savedTo: outDir, files: saved }));
         app.quit();
       } catch (err) {
         console.error('TEST_ERROR', String((err && err.stack) || err));
