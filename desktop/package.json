@@ -29,6 +29,7 @@
   "build": {
     "appId": "com.vsbl.desktop",
     "productName": "vsbl",
+    "electronLanguages": ["pt-BR", "en-US"],
     "directories": {
       "output": "release"
     },
