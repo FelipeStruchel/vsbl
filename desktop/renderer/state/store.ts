@@ -1,6 +1,7 @@
 // desktop/renderer/state/store.ts
 import type { ConnectionMetrics } from "../../../web/src/rtc.js";
 import type { ViewerHealth } from "../lib/viewer-health.js";
+export type { ViewerHealth } from "../lib/viewer-health.js";
 
 export interface SourceInfo {
   id: string;
