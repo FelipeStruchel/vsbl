@@ -5,6 +5,13 @@ contextBridge.exposeInMainWorld('vsblDesktop', {
   listCommsApps: () => ipcRenderer.invoke('commsapps:list'),
   checkPlatformSupported: () => ipcRenderer.invoke('platform:check'),
 
+  setWindowMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
+  onVisibilityChange: (cb) => {
+    const listener = (_event, visible) => cb(visible);
+    ipcRenderer.on('window:visibility', listener);
+    return () => ipcRenderer.removeListener('window:visibility', listener);
+  },
+
   startAudioCapture: (pid, exclude) => ipcRenderer.send('audio:start', pid, exclude),
   stopAudioCapture: () => ipcRenderer.send('audio:stop'),
   // Returns an unsubscribe function -- callers that start/stop capture more
