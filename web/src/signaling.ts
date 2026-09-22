@@ -11,6 +11,11 @@ type Handlers = {
 
 export class Signaling {
   private socket: Socket;
+  /** Stable for this instance's whole lifetime, unlike socket.id (a new one
+   * is assigned on every reconnect) -- lets the server recognize a
+   * returning peer as the same one and keep their room role (see
+   * signaling/src/rooms.ts). */
+  private clientId = crypto.randomUUID();
 
   constructor(url: string) {
     this.socket = io(url, { path: "/socket.io/", autoConnect: false });
@@ -26,7 +31,12 @@ export class Signaling {
   }
 
   joinRoom(slug: string, password?: string): void {
-    this.socket.emit("join-room", password === undefined ? { slug } : { slug, password });
+    this.socket.emit(
+      "join-room",
+      password === undefined
+        ? { slug, clientId: this.clientId }
+        : { slug, password, clientId: this.clientId },
+    );
   }
   signal(to: string, data: unknown): void { this.socket.emit("signal", { to, data }); }
 }

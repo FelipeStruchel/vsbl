@@ -174,6 +174,24 @@ describe("signaling server", () => {
     expect(cj.peers).toEqual([]);
   });
 
+  it("a host reconnecting with a new socket keeps host status if a viewer is still around", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    await once(a, "room-joined");
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room", clientId: "viewer-client" });
+    await once(b, "room-joined");
+    await once(a, "peer-joined");
+
+    a.disconnect(); // simulates the host's network dropping
+    await once(b, "peer-left");
+
+    const aReconnected = await connect(); // new socket, same clientId
+    aReconnected.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    const aj = await once<any>(aReconnected, "room-joined");
+    expect(aj.isHost).toBe(true);
+  });
+
   it("re-sends room-joined on a same-slug re-join without re-announcing the peer", async () => {
     const a = await connect();
     a.emit("join-room", { slug: "game-room" });

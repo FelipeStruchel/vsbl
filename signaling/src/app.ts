@@ -17,13 +17,14 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
   const rooms = new RoomRegistry();
 
   io.on("connection", (socket) => {
-    socket.on("join-room", (payload: { slug?: unknown; password?: unknown } = {}) => {
+    socket.on("join-room", (payload: { slug?: unknown; password?: unknown; clientId?: unknown } = {}) => {
       const slug = payload?.slug;
       if (typeof slug !== "string" || !SLUG_RE.test(slug)) {
         socket.emit("error-msg", { code: "bad-slug", message: "código de sala inválido" });
         return;
       }
       const password = typeof payload?.password === "string" ? payload.password : undefined;
+      const clientId = typeof payload?.clientId === "string" ? payload.clientId : undefined;
       // A socket already in another room is moved: tear the old membership down
       // first so it is not left behind as a phantom peer (which would keep the
       // room alive and poison host election).
@@ -36,7 +37,7 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
       // A same-slug re-join (client reconnect) must still get a fresh
       // room-joined, but must not re-announce the peer to the room.
       const isNewMember = rooms.roomOf(socket.id) !== slug;
-      const result = rooms.join(slug, socket.id, password);
+      const result = rooms.join(slug, socket.id, password, clientId);
       if ("error" in result) {
         socket.emit("error-msg", {
           code: result.error,

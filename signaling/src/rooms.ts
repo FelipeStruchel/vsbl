@@ -12,16 +12,29 @@ interface Room {
   /** Set only by whoever creates the room (the first joiner/host); a room's
    * password is fixed for its lifetime, not changeable after creation. */
   password: string | null;
+  /** The identity (see `join`'s clientId param) of whoever created this
+   * room. Host status is decided by matching this, not by join order --
+   * peerId is a socket.io socket.id, which is different on every
+   * reconnect, so "first joiner" would otherwise re-elect a host at
+   * random on any network blip. */
+  hostClientId: string;
 }
 
 export class RoomRegistry {
   private rooms = new Map<string, Room>();
   private index = new Map<string, string>(); // peerId -> slug
 
-  join(slug: string, peerId: string, password?: string): PeerInfo | JoinRejected {
+  /** clientId is a caller-supplied identity that, unlike peerId, stays
+   * stable across a socket reconnect -- it's what lets a returning host (or
+   * viewer) keep the same role instead of it being re-decided by arrival
+   * order. Callers that don't have one (tests, anything connecting
+   * directly) fall back to peerId, preserving prior single-connection
+   * behavior exactly. */
+  join(slug: string, peerId: string, password?: string, clientId?: string): PeerInfo | JoinRejected {
+    const identity = clientId ?? peerId;
     let room = this.rooms.get(slug);
     if (!room) {
-      room = { peers: new Map(), password: password ?? null };
+      room = { peers: new Map(), password: password ?? null, hostClientId: identity };
       this.rooms.set(slug, room);
     }
     const existing = room.peers.get(peerId);
@@ -32,7 +45,7 @@ export class RoomRegistry {
       if (password !== room.password) return { error: "password-incorrect" };
     }
 
-    const info: PeerInfo = { id: peerId, isHost: room.peers.size === 0 };
+    const info: PeerInfo = { id: peerId, isHost: identity === room.hostClientId };
     room.peers.set(peerId, info);
     this.index.set(peerId, slug);
     return info;

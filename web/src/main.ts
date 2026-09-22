@@ -1,6 +1,6 @@
 import { genSlug, parseRoom, buildRTCConfiguration } from "./ice.js";
 import { Signaling } from "./signaling.js";
-import { PeerHub } from "./rtc.js";
+import { PeerHub, RetryScheduler } from "./rtc.js";
 import { startCapture, switchVideoSource, getActiveStream, stopCapture, onCaptureEnded } from "./host.js";
 import { attachStream } from "./viewer.js";
 import {
@@ -43,9 +43,6 @@ function enterRoom(slug: string, initialPassword?: string): void {
   let hostId: string | null = null;
   // Viewer-only: whether a live track from the host is currently attached.
   let streaming = false;
-  // Guards against re-firing an automatic reconnect on every repeated
-  // connectionstatechange into the same failed/disconnected state.
-  const autoRetried = new Set<string>();
 
   const updateViewerCount = (): void => {
     const otherViewers = [...peerRoles.values()].filter((isHost) => !isHost).length;
@@ -97,29 +94,37 @@ function enterRoom(slug: string, initialPassword?: string): void {
           // Never creates a tile: no inbound stream, no tile, nothing to show.
           if (!tiles.querySelector<HTMLElement>(`[data-peer="${peerId}"]`)) return;
           if (state === "connected") {
-            autoRetried.delete(peerId);
+            retryScheduler.recovered(peerId);
             streaming = true;
             updateEmptyState();
             return;
           }
-          // Anything other than "connected" ("disconnected", "failed",
-          // "closed", or a fresh "new"/"connecting" after a retry) means the
-          // last frame is no longer live. Measured empirically: closing the
-          // *sender's* side of a connection does NOT surface as "closed" here
-          // -- "closed" is purely local to whoever called pc.close(); what a
-          // viewer actually observes when the host stops sharing is ICE
-          // giving up, i.e. "disconnected"/"failed". Drop the stale
-          // connection and fall back to the empty-state message instead of
-          // leaving a dead frame on screen, and self-heal once automatically
-          // in case this is a recoverable hiccup.
+          // "connecting"/"new" are ordinary, expected states on the way to
+          // "connected" -- ontrack fires (creating the tile) as soon as the
+          // remote description is set, well before ICE has even started, so
+          // this handler sees "connecting" for every brand-new connection.
+          // Measured: treating that the same as a lost connection tore every
+          // fresh peer connection down within ~1s of negotiating, before ICE
+          // ever got a chance to gather srflx/relay candidates -- the tile
+          // would flicker in (from ontrack) and immediately back out. Only
+          // "disconnected"/"failed"/"closed" mean an established (or
+          // previously-attempted) connection has actually given up.
+          // Measured empirically: closing the *sender's* side of a
+          // connection does NOT surface as "closed" here -- "closed" is
+          // purely local to whoever called pc.close(); what a viewer
+          // actually observes when the host stops sharing is ICE giving up,
+          // i.e. "disconnected"/"failed".
+          if (state !== "disconnected" && state !== "failed" && state !== "closed") return;
+          // Drop the stale connection and fall back to the empty-state
+          // message instead of leaving a dead frame on screen, and self-heal
+          // once automatically in case this is a recoverable hiccup.
           ensureTile(tiles, peerId).remove();
           hub?.close(peerId);
           streaming = false;
           updateEmptyState();
-          if (!autoRetried.has(peerId)) {
-            autoRetried.add(peerId);
-            reconnect(peerId);
-          }
+          // Keeps retrying with backoff instead of giving up after one shot
+          // -- a real outage can easily outlast a single immediate retry.
+          retryScheduler.lost(peerId);
         },
         onMetrics: (peerId, { rttMs, fps }) => {
           // Same rule as onState: no tile yet means nothing to update.
@@ -138,12 +143,14 @@ function enterRoom(slug: string, initialPassword?: string): void {
       signaling.signal(peerId, { renegotiate: true });
     }
   };
+  const retryScheduler = new RetryScheduler(reconnect);
 
   // §7.2 — the browser's native "Stop sharing" ends the track without touching any
   // connectionState, so the host must close the peer connections itself; that close
   // is what makes each viewer's connectionstatechange fire.
   onCaptureEnded(() => {
     hub?.closeAll();
+    retryScheduler.clear();
     stopCapture();
     setStatus(app, "compartilhamento encerrado");
     setSwitchSourceVisible(app, false);
@@ -199,7 +206,7 @@ function enterRoom(slug: string, initialPassword?: string): void {
     // Fresh hub, no tiles yet -- re-evaluate from scratch rather than
     // carrying over stale state from before the (re)join.
     streaming = false;
-    autoRetried.clear();
+    retryScheduler.clear();
     syncHostId();
     updateEmptyState();
 
@@ -245,7 +252,7 @@ function enterRoom(slug: string, initialPassword?: string): void {
     peerRoles.delete(m.id);
     updateViewerCount();
     hub?.close(m.id);
-    autoRetried.delete(m.id);
+    retryScheduler.stop(m.id);
     ensureTile(tiles, m.id).remove();
     if (m.id === hostId) streaming = false;
     syncHostId();

@@ -92,4 +92,38 @@ describe("RoomRegistry", () => {
     r.join("game-room", "a", "secret");
     expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
   });
+
+  it("a reconnecting host keeps host status under a new peer id, even with a viewer still present", () => {
+    // Regression: peerId is a socket.io socket.id, which changes on every
+    // reconnect. Electing the host by "first join / room.peers.size === 0"
+    // meant the returning host lost host status the instant any other peer
+    // was still in the room -- a coin-flip on every network blip. clientId
+    // is stable across reconnects (generated once per Signaling instance),
+    // so role is decided by identity, not by arrival order.
+    const r = new RoomRegistry();
+    r.join("game-room", "host-old", undefined, "host-client");
+    r.join("game-room", "viewer-1", undefined, "viewer-client");
+    r.leave("host-old"); // host's socket drops (network blip), viewer stays
+    expect(r.join("game-room", "host-new", undefined, "host-client")).toEqual({
+      id: "host-new",
+      isHost: true,
+    });
+  });
+
+  it("a reconnecting viewer does not accidentally become host", () => {
+    const r = new RoomRegistry();
+    r.join("game-room", "host-1", undefined, "host-client");
+    r.join("game-room", "viewer-old", undefined, "viewer-client");
+    r.leave("viewer-old");
+    expect(r.join("game-room", "viewer-new", undefined, "viewer-client")).toEqual({
+      id: "viewer-new",
+      isHost: false,
+    });
+  });
+
+  it("without a clientId, falls back to the peer id as identity", () => {
+    const r = new RoomRegistry();
+    expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
+    expect(r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
+  });
 });
