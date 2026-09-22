@@ -1,10 +1,15 @@
 export type SignalSender = (to: string, data: unknown) => void;
 
+export type QualityLimitation = "none" | "bandwidth" | "cpu" | "other" | null;
+
 export interface ConnectionMetrics {
   /** Round-trip time on the active candidate pair, in ms; null until known. */
   rttMs: number | null;
-  /** Decoded frame rate of the inbound video track; null until known. */
+  /** Decoded (viewer) or encoded (host) frame rate; null until known. */
   fps: number | null;
+  /** Host-only: why the outbound encode is capped, if it is. Always "none"
+   * or null on a viewer's inbound-only connection. */
+  limitation: QualityLimitation;
 }
 
 export interface PeerHandlers {
@@ -153,7 +158,7 @@ export class PeerHub {
   /** RTCStatsReport's values are typed `any` by lib.dom.d.ts — the shape is
    * a discriminated union keyed by `.type` that TS doesn't model further. */
   private async readMetrics(pc: RTCPeerConnection): Promise<ConnectionMetrics> {
-    const metrics: ConnectionMetrics = { rttMs: null, fps: null };
+    const metrics: ConnectionMetrics = { rttMs: null, fps: null, limitation: null };
     const stats = await pc.getStats();
     stats.forEach((report) => {
       if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
@@ -163,6 +168,13 @@ export class PeerHub {
       } else if (report.type === "inbound-rtp" && report.kind === "video") {
         if (typeof report.framesPerSecond === "number") {
           metrics.fps = Math.round(report.framesPerSecond);
+        }
+      } else if (report.type === "outbound-rtp" && report.kind === "video") {
+        if (typeof report.framesPerSecond === "number") {
+          metrics.fps = Math.round(report.framesPerSecond);
+        }
+        if (typeof report.qualityLimitationReason === "string") {
+          metrics.limitation = report.qualityLimitationReason as ConnectionMetrics["limitation"];
         }
       }
     });

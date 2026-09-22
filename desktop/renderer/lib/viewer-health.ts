@@ -1,5 +1,7 @@
+import type { QualityLimitation } from "../../../web/src/rtc.js";
+export type { QualityLimitation };
+
 export type ViewerHealth = "connecting" | "good" | "weak" | "bad";
-export type QualityLimitation = "none" | "bandwidth" | "cpu" | "other" | null;
 
 export interface ViewerHealthInput {
   state: RTCPeerConnectionState;
