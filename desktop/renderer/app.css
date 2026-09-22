@@ -1,0 +1,11 @@
+/* desktop/renderer/app.css */
+@import "../../web/src/brand/tokens.css";
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { height: 100%; }
+body {
+  background: var(--base);
+  color: var(--text);
+  font-family: var(--font-body);
+  overflow: hidden; /* fixed-size windows (spec §4.2) -- never a page scrollbar */
+}

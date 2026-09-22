@@ -7,7 +7,7 @@
   "main": "main/index.js",
   "scripts": {
     "start": "electron .",
-    "build:renderer": "esbuild renderer/signaling-entry.ts --bundle --outfile=renderer/signaling-bundle.js --platform=browser --format=iife --target=es2022",
+    "build:renderer": "esbuild renderer/main.tsx --bundle --outdir=renderer/dist --format=iife --target=es2022 --jsx=automatic --loader:.woff2=file --loader:.woff=file",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "dist": "npm run build:renderer && electron-builder --win --x64",
@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
+    "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

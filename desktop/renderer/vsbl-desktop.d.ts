@@ -1,7 +1,16 @@
 // desktop/renderer/vsbl-desktop.d.ts
+import type { JSX as ReactJSX } from "react";
+
 export {};
 
 declare global {
+  // @types/react 19 moved the JSX namespace to React.JSX (module-scoped) to
+  // fix declaration-merging issues -- this repo's components still use the
+  // bare `JSX.Element` return-type convention, so restore a global `JSX`
+  // namespace here rather than importing `JSX`/`React` into every component.
+  namespace JSX {
+    interface Element extends ReactJSX.Element {}
+  }
   interface DesktopSource {
     id: string;
     name: string;
