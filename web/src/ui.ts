@@ -202,11 +202,15 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
     el.dataset.peer = peerId;
     el.innerHTML = `
       <video autoplay playsinline></video>
+      <div class="tile-status">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span class="live-label">ao vivo</span>
+        <span class="metrics">-- ms · -- fps</span>
+      </div>
       <button class="gesture" hidden>clique para ativar o áudio</button>
       <div class="controls">
         <button class="mute" title="mudo">🔊</button>
         <input type="range" min="0" max="1" step="0.05" value="1" class="vol" />
-        <span class="metrics">-- ms · -- fps</span>
         <button class="fs" title="tela cheia">⛶</button>
       </div>`;
     container.appendChild(el);
@@ -227,7 +231,14 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
       }
     };
     el.querySelector<HTMLButtonElement>(".fs")!.onclick = () => {
-      void v.requestFullscreen?.();
+      // Fullscreening the tile container, not the <video> itself: a
+      // fullscreened <video> element gets the browser's own native media
+      // controls overlaid on top (play/pause, a scrubber, an elapsed timer
+      // counting from whenever this viewer's element started playing) --
+      // none of which make sense for a live feed with nothing to seek. The
+      // wrapper stays a plain element in fullscreen, so only this custom
+      // control bar shows.
+      void el!.requestFullscreen?.();
     };
     const g = el.querySelector<HTMLButtonElement>(".gesture")!;
     g.onclick = () => {
