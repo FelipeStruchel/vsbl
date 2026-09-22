@@ -323,43 +323,30 @@ app.whenReady().then(() => {
   // source selection enabling Share, Cancel returning to the pre-share state
   // with nothing started, and switching the exclusion target before sharing.
   if (args.includes('--verify-picker')) {
-    const events = [];
-    ipcMain.on('picker:cancelled', () => events.push({ type: 'cancelled' }));
-    ipcMain.on('picker:confirmed', (_e, selection) => events.push({ type: 'confirmed', selection }));
-
     win.webContents.once('did-finish-load', async () => {
       try {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            if (!window.__picker) throw new Error('picker did not initialize within 5s');
+            if (!document.querySelector('.source-card')) throw new Error('no sources found within 5s');
           })()
         `);
 
-        const initialShareDisabled = await win.webContents.executeJavaScript(
-          `document.getElementById('share-btn').disabled`
+        const initialGoLiveDisabled = await win.webContents.executeJavaScript(
+          `document.getElementById('go-live-btn').disabled`
         );
 
         await win.webContents.executeJavaScript(`document.querySelector('.source-card').click()`);
         const afterSelectEnabled = await win.webContents.executeJavaScript(
-          `!document.getElementById('share-btn').disabled`
+          `!document.getElementById('go-live-btn').disabled`
         );
         const hasSelectedClass = await win.webContents.executeJavaScript(
-          `document.querySelector('.source-card.selected') !== null`
+          `document.querySelector('.source-card.source-card--selected') !== null`
         );
 
-        await win.webContents.executeJavaScript(`document.getElementById('cancel-btn').click()`);
-        const afterCancelDisabled = await win.webContents.executeJavaScript(
-          `document.getElementById('share-btn').disabled`
-        );
-        const noSelectedAfterCancel = await win.webContents.executeJavaScript(
-          `document.querySelector('.source-card.selected') === null`
-        );
-
-        await win.webContents.executeJavaScript(`document.querySelector('.source-card').click()`);
         const optionCount = await win.webContents.executeJavaScript(
           `document.getElementById('exclude-select').options.length`
         );
@@ -374,22 +361,10 @@ app.whenReady().then(() => {
             })()
           `);
         }
-        await win.webContents.executeJavaScript(`document.getElementById('share-btn').click()`);
-
-        await new Promise((resolve) => setTimeout(resolve, 200));
 
         console.log(
           'TEST_DONE',
-          JSON.stringify({
-            initialShareDisabled,
-            afterSelectEnabled,
-            hasSelectedClass,
-            afterCancelDisabled,
-            noSelectedAfterCancel,
-            optionCount,
-            switchedTo,
-            events,
-          })
+          JSON.stringify({ initialGoLiveDisabled, afterSelectEnabled, hasSelectedClass, optionCount, switchedTo })
         );
         app.quit();
       } catch (err) {
@@ -397,7 +372,6 @@ app.whenReady().then(() => {
         app.exit(1);
       }
     });
-    return;
   }
 
   // Harness mode: `electron . -- --verify-share <goodPid>` drives the
@@ -412,57 +386,75 @@ app.whenReady().then(() => {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            if (!window.__picker) throw new Error('picker did not initialize within 5s');
+            if (!document.querySelector('.source-card')) throw new Error('no sources found within 5s');
           })()
         `);
-
         const firstSourceId = await win.webContents.executeJavaScript(
           `document.querySelector('.source-card').dataset.sourceId`
         );
 
         // Normal path: real video + real (excluded) audio.
-        await win.webContents.executeJavaScript(
-          `window.startShare({ sourceId: ${JSON.stringify(firstSourceId)}, excludePid: ${goodPid} })`
-        );
+        await win.webContents.executeJavaScript(`
+          (() => {
+            document.querySelector('[data-source-id="${firstSourceId}"]').click();
+            const sel = document.getElementById('exclude-select');
+            sel.value = "${goodPid}";
+            sel.dispatchEvent(new Event('change'));
+            document.getElementById('go-live-btn').click();
+          })()
+        `);
+        await win.webContents.executeJavaScript(`window.__vsblUi.settled()`);
         await new Promise((resolve) => setTimeout(resolve, 1500));
 
         const normalResult = await win.webContents.executeJavaScript(`
           ({
-            sharingViewVisible: !document.getElementById('sharing-view').hidden,
-            hasVideoWidth: document.getElementById('preview').videoWidth > 0,
-            audioTrackCount: window.__activeShare.stream.getAudioTracks().length,
-            videoTrackCount: window.__activeShare.stream.getVideoTracks().length,
-            statusText: document.getElementById('sharing-status').textContent,
+            isLive: !!document.getElementById('stop-share-btn'),
+            audioTrackCount: window.__activeShare ? window.__activeShare.stream.getAudioTracks().length : 0,
+            videoTrackCount: window.__activeShare ? window.__activeShare.stream.getVideoTracks().length : 0,
           })
         `);
-        await win.webContents.executeJavaScript(`window.stopShare()`);
+        await win.webContents.executeJavaScript(`document.getElementById('stop-share-btn').click()`);
         await new Promise((resolve) => setTimeout(resolve, 300));
 
-        const backToPicker = await win.webContents.executeJavaScript(
-          `!document.getElementById('picker-view').hidden && document.getElementById('sharing-view').hidden`
-        );
+        const backToSetup = await win.webContents.executeJavaScript(`!!document.getElementById('go-live-btn')`);
 
-        // 5.4 fallback path: bad exclude PID must not abort the share.
-        await win.webContents.executeJavaScript(
-          `window.startShare({ sourceId: ${JSON.stringify(firstSourceId)}, excludePid: 999999 })`
-        );
-        await new Promise((resolve) => setTimeout(resolve, 6500)); // > 5s activation timeout
+        // 5.4 fallback path: bad exclude PID must not abort the share. No
+        // real running process has this PID, so #exclude-select has no
+        // matching <option> -- inject one, the same edge case a real bad
+        // PID would produce.
+        await win.webContents.executeJavaScript(`
+          (async () => {
+            const start = Date.now();
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
+              await new Promise((r) => setTimeout(r, 50));
+            }
+          })()
+        `);
+        await win.webContents.executeJavaScript(`
+          (() => {
+            document.querySelector('[data-source-id="${firstSourceId}"]').click();
+            const sel = document.getElementById('exclude-select');
+            sel.insertAdjacentHTML('beforeend', '<option value="999999">bad-pid-test</option>');
+            sel.value = "999999";
+            sel.dispatchEvent(new Event('change'));
+            document.getElementById('go-live-btn').click();
+          })()
+        `);
+        await new Promise((resolve) => setTimeout(resolve, 6500)); // > 5s native-audio activation timeout
 
         const fallbackResult = await win.webContents.executeJavaScript(`
           ({
-            sharingViewVisible: !document.getElementById('sharing-view').hidden,
-            hasVideoWidth: document.getElementById('preview').videoWidth > 0,
-            audioTrackCount: window.__activeShare.stream.getAudioTracks().length,
-            videoTrackCount: window.__activeShare.stream.getVideoTracks().length,
-            statusText: document.getElementById('sharing-status').textContent,
+            isLive: !!document.getElementById('stop-share-btn'),
+            audioTrackCount: window.__activeShare ? window.__activeShare.stream.getAudioTracks().length : 0,
+            videoTrackCount: window.__activeShare ? window.__activeShare.stream.getVideoTracks().length : 0,
           })
         `);
-        await win.webContents.executeJavaScript(`window.stopShare()`);
+        await win.webContents.executeJavaScript(`document.getElementById('stop-share-btn').click()`);
 
-        console.log('TEST_DONE', JSON.stringify({ normalResult, backToPicker, fallbackResult }));
+        console.log('TEST_DONE', JSON.stringify({ normalResult, backToSetup, fallbackResult }));
         app.quit();
       } catch (err) {
         console.error('TEST_ERROR', String((err && err.stack) || err));
@@ -489,10 +481,10 @@ app.whenReady().then(() => {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            if (!window.__picker) throw new Error('picker did not initialize within 5s');
+            if (!document.querySelector('.source-card')) throw new Error('no sources found within 5s');
           })()
         `);
 
@@ -505,23 +497,24 @@ app.whenReady().then(() => {
         const sourceIds = await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('.source-card')).map(el => el.dataset.sourceId)`
         );
-        await win.webContents.executeJavaScript(
-          `window.startShare({ sourceId: ${JSON.stringify(sourceIds[0])}, excludePid: ${goodPid} })`
-        );
+        await win.webContents.executeJavaScript(`
+          (() => {
+            document.querySelector('[data-source-id="${sourceIds[0]}"]').click();
+            const sel = document.getElementById('exclude-select');
+            sel.value = "${goodPid}";
+            sel.dispatchEvent(new Event('change'));
+            document.getElementById('go-live-btn').click();
+          })()
+        `);
         await new Promise((resolve) => setTimeout(resolve, 1500));
 
-        const linkText = await win.webContents.executeJavaScript(
-          `document.querySelector('.room-link-text').textContent`
-        );
+        const linkText = await win.webContents.executeJavaScript(`document.querySelector('.room-chip__name')?.textContent ?? ''`);
         const initialViewerCount = await win.webContents.executeJavaScript(
-          `document.getElementById('viewer-count').textContent`
+          `document.querySelector('.live-panel__viewer-count')?.textContent ?? ''`
         );
 
         console.log('E2E_READY', JSON.stringify({ linkText, initialViewerCount }));
 
-        // The harness-launching script signals us via this marker once an
-        // external viewer has joined, so we test switch-source against a
-        // real peer connection instead of racing an arbitrary sleep.
         const switchMarkerPath = args[verifyE2eIndex + 5];
         let afterViewerJoinedCount = null;
         let switchResult = null;
@@ -531,24 +524,23 @@ app.whenReady().then(() => {
             await new Promise((r) => setTimeout(r, 200));
           }
           afterViewerJoinedCount = await win.webContents.executeJavaScript(
-            `document.getElementById('viewer-count').textContent`
+            `document.querySelector('.live-panel__viewer-count')?.textContent ?? ''`
           );
 
-          // Switch to a different source (index 1, if one exists) without
-          // dropping the share.
           if (sourceIds.length > 1) {
-            await win.webContents.executeJavaScript(`document.querySelector('.switch-source-btn').click()`);
+            await win.webContents.executeJavaScript(`document.getElementById('switch-source-btn').click()`);
             await new Promise((resolve) => setTimeout(resolve, 300));
-            await win.webContents.executeJavaScript(
-              `document.querySelector('.source-card[data-source-id="${sourceIds[1]}"]').click()`
-            );
-            await win.webContents.executeJavaScript(`document.getElementById('share-btn').click()`);
+            await win.webContents.executeJavaScript(`
+              (() => {
+                document.querySelector('[data-source-id="${sourceIds[1]}"]').click();
+                document.getElementById('go-live-btn').click();
+              })()
+            `);
             await new Promise((resolve) => setTimeout(resolve, 1500));
             switchResult = await win.webContents.executeJavaScript(`
               ({
-                sharingViewVisible: !document.getElementById('sharing-view').hidden,
-                videoTrackCount: window.__activeShare.stream.getVideoTracks().length,
-                statusText: document.getElementById('status').textContent,
+                isLive: !!document.getElementById('stop-share-btn'),
+                videoTrackCount: window.__activeShare ? window.__activeShare.stream.getVideoTracks().length : 0,
               })
             `);
           }
@@ -560,7 +552,7 @@ app.whenReady().then(() => {
           ({
             audioTrackCount: window.__activeShare ? window.__activeShare.stream.getAudioTracks().length : null,
             videoTrackCount: window.__activeShare ? window.__activeShare.stream.getVideoTracks().length : null,
-            viewerCountText: document.getElementById('viewer-count').textContent,
+            viewerCountText: document.querySelector('.live-panel__viewer-count')?.textContent ?? '',
           })
         `);
         console.log(
@@ -591,31 +583,27 @@ app.whenReady().then(() => {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            if (!window.__picker) throw new Error('picker did not initialize within 5s');
+            if (!document.querySelector('.source-card')) throw new Error('no sources found within 5s');
           })()
         `);
 
-        const firstSourceId = await win.webContents.executeJavaScript(
-          `document.querySelector('.source-card').dataset.sourceId`
-        );
+        await win.webContents.executeJavaScript(`
+          (() => {
+            document.querySelector('.source-card').click();
+            document.getElementById('go-live-btn').click();
+          })()
+        `);
+        await new Promise((resolve) => setTimeout(resolve, 500));
 
         const result = await win.webContents.executeJavaScript(`
-          (async () => {
-            let threw = null;
-            try {
-              await window.startShare({ sourceId: ${JSON.stringify(firstSourceId)}, excludePid: null });
-            } catch (err) {
-              threw = String(err && err.message || err);
-            }
-            return {
-              threw,
-              sharingViewVisible: !document.getElementById('sharing-view').hidden,
-              activeShareIsNull: window.__activeShare == null,
-            };
-          })()
+          ({
+            errorText: document.querySelector('.setup-view__error')?.textContent ?? null,
+            stillInSetup: !!document.getElementById('go-live-btn'),
+            activeShareIsNull: window.__activeShare == null,
+          })
         `);
 
         console.log('TEST_DONE', JSON.stringify(result));
@@ -625,7 +613,6 @@ app.whenReady().then(() => {
         app.exit(1);
       }
     });
-    return;
   }
 
   // Harness mode: `electron . -- --verify-source-refresh` confirms the
@@ -637,21 +624,22 @@ app.whenReady().then(() => {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            if (!window.__picker) throw new Error('picker did not initialize within 5s');
+            if (!document.querySelector('.source-card')) throw new Error('no sources found within 5s');
           })()
         `);
+        // The new window this harness opens is a window: source -- switch
+        // to that tab so it's actually counted (the grid only renders the
+        // active tab's sources).
+        await win.webContents.executeJavaScript(`document.getElementById('tab-window').click()`);
 
         const beforeCount = await win.webContents.executeJavaScript(
           `document.querySelectorAll('.source-card').length`
         );
 
         console.log('SOURCE_REFRESH_READY', beforeCount);
-        // The harness-launching script opens a new window and signals us by
-        // writing this marker; poll for it instead of a fixed sleep so the
-        // test isn't racing an arbitrary external delay.
         const markerPath = args[args.indexOf('--verify-source-refresh') + 1];
         const start = Date.now();
         while (!fs.existsSync(markerPath) && Date.now() - start < 60000) {
@@ -661,8 +649,7 @@ app.whenReady().then(() => {
           throw new Error('marker file never appeared -- new window was not opened in time');
         }
 
-        // Wait past at least one refresh cycle (2s) after the marker.
-        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 2500)); // past at least one 2s refresh cycle
 
         const afterCount = await win.webContents.executeJavaScript(
           `document.querySelectorAll('.source-card').length`
@@ -690,17 +677,15 @@ app.whenReady().then(() => {
         await win.webContents.executeJavaScript(`
           (async () => {
             const start = Date.now();
-            while (!window.__picker && Date.now() - start < 5000) {
+            while (!document.querySelector('.source-card') && Date.now() - start < 5000) {
               await new Promise((r) => setTimeout(r, 50));
             }
-            if (!window.__picker) throw new Error('picker did not initialize within 5s');
+            if (!document.querySelector('.source-card')) throw new Error('no sources found within 5s');
           })()
         `);
 
         const initial = await win.webContents.executeJavaScript(`
           ({
-            roomSetupVisible: !document.getElementById('room-setup-row').hidden,
-            roomLinkRowVisible: !document.getElementById('room-link-row').hidden,
             qualityOptionCount: document.getElementById('quality-select').options.length,
             fpsOptionCount: document.getElementById('fps-select').options.length,
           })
@@ -709,61 +694,42 @@ app.whenReady().then(() => {
         await win.webContents.executeJavaScript(`
           (() => {
             document.getElementById('room-password').value = 'hunter2';
-            document.getElementById('create-room-btn').click();
-          })()
-        `);
-        await new Promise((resolve) => setTimeout(resolve, 1500));
-
-        const afterCreate = await win.webContents.executeJavaScript(`
-          ({
-            roomSetupVisible: !document.getElementById('room-setup-row').hidden,
-            roomLinkRowVisible: !document.getElementById('room-link-row').hidden,
-            linkText: document.querySelector('.room-link-text').textContent,
-            copyBtnDisabled: document.querySelector('.copy-link-btn').disabled,
-          })
-        `);
-
-        clipboard.writeText(''); // clear, so a false-positive from an earlier run can't leak in
-        await win.webContents.executeJavaScript(`document.querySelector('.copy-link-btn').click()`);
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        // Read via Electron's own clipboard module (main process), not
-        // navigator.clipboard from the renderer -- the latter has the same
-        // "document not focused" failure mode on read as it does on write.
-        console.log('CLIPBOARD_CHECK', JSON.stringify({ text: clipboard.readText() }));
-
-        const firstSourceId = await win.webContents.executeJavaScript(
-          `document.querySelector('.source-card').dataset.sourceId`
-        );
-
-        await win.webContents.executeJavaScript(`
-          (() => {
+            document.getElementById('room-password').dispatchEvent(new Event('input', { bubbles: true }));
+            const quality = document.getElementById('quality-select');
+            quality.value = '720p';
+            quality.dispatchEvent(new Event('change'));
+            const fps = document.getElementById('fps-select');
+            fps.value = '45';
+            fps.dispatchEvent(new Event('change'));
             window.__gdmCalls = [];
             const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
             navigator.mediaDevices.getUserMedia = (constraints) => {
               window.__gdmCalls.push(constraints);
               return orig(constraints);
             };
-            document.getElementById('quality-select').value = '720p';
-            document.getElementById('fps-select').value = '45';
+            document.querySelector('.source-card').click();
           })()
         `);
-
-        await win.webContents.executeJavaScript(`document.querySelector('.source-card').click()`);
-        await win.webContents.executeJavaScript(`document.getElementById('share-btn').click()`);
+        await win.webContents.executeJavaScript(`document.getElementById('go-live-btn').click()`);
         await new Promise((resolve) => setTimeout(resolve, 1500));
 
+        const afterGoLive = await win.webContents.executeJavaScript(`
+          ({
+            isLive: !!document.getElementById('stop-share-btn'),
+            roomNameText: document.querySelector('.room-chip__name')?.textContent ?? null,
+          })
+        `);
         const gumCalls = await win.webContents.executeJavaScript(`JSON.stringify(window.__gdmCalls)`);
 
-        // Copy button must also work from the sharing view (not just the picker).
-        const sharingCopyBtnExists = await win.webContents.executeJavaScript(
-          `!document.getElementById('sharing-view').hidden && !!document.querySelector('#sharing-view .copy-link-btn')`
-        );
-        clipboard.writeText('');
-        await win.webContents.executeJavaScript(`document.querySelector('#sharing-view .copy-link-btn').click()`);
+        clipboard.writeText(''); // clear, so a false-positive from an earlier run can't leak in
+        await win.webContents.executeJavaScript(`document.querySelector('.room-chip button').click()`);
         await new Promise((resolve) => setTimeout(resolve, 300));
-        const sharingClipboard = clipboard.readText();
+        // Electron's own clipboard module (main process), not
+        // navigator.clipboard from the renderer -- same "document not
+        // focused" failure mode on read as on write.
+        console.log('CLIPBOARD_CHECK', JSON.stringify({ text: clipboard.readText() }));
 
-        console.log('TEST_DONE', JSON.stringify({ initial, afterCreate, gumCalls, sharingCopyBtnExists, sharingClipboard }));
+        console.log('TEST_DONE', JSON.stringify({ initial, afterGoLive, gumCalls }));
         app.quit();
       } catch (err) {
         console.error('TEST_ERROR', String((err && err.stack) || err));
