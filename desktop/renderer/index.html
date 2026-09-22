@@ -7,61 +7,10 @@
       content="default-src 'self'; img-src 'self' data:; connect-src 'self' https://vmi3248034.contaboserver.net wss://vmi3248034.contaboserver.net;"
     />
     <title>vsbl</title>
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./dist/main.css" />
   </head>
   <body>
-    <div id="picker-view" class="picker">
-      <h1>Compartilhar sua tela</h1>
-
-      <div id="room-setup-row" class="room-link-row">
-        <input id="room-password" type="password" placeholder="senha (opcional)" autocomplete="off" />
-        <button id="create-room-btn" type="button">Criar sala</button>
-      </div>
-      <div id="room-link-row" class="room-link-row" hidden>
-        <span>Link da sala:</span>
-        <code class="room-link-text">conectando…</code>
-        <button class="copy-link-btn" type="button" disabled>Copiar</button>
-      </div>
-
-      <div id="sources" class="sources-grid"></div>
-
-      <div class="exclude-row">
-        <label for="exclude-select">Excluir o áudio deste app do compartilhamento:</label>
-        <select id="exclude-select"></select>
-      </div>
-
-      <div class="quality-row">
-        <label>Qualidade <select id="quality-select"></select></label>
-        <label>Taxa de quadros <select id="fps-select"></select></label>
-      </div>
-      <p id="quality-warning" class="warning" hidden></p>
-
-      <div class="actions">
-        <button id="cancel-btn" type="button">Cancelar</button>
-        <button id="share-btn" type="button" disabled>Compartilhar</button>
-      </div>
-
-      <div id="status"></div>
-    </div>
-
-    <div id="sharing-view" class="picker" hidden>
-      <h1>Compartilhando</h1>
-      <div class="room-link-row">
-        <span>Link da sala:</span>
-        <code class="room-link-text">conectando…</code>
-        <button class="copy-link-btn" type="button" disabled>Copiar</button>
-      </div>
-      <div class="sharing-meta-row">
-        <span id="viewer-count">0 espectadores</span>
-        <button class="switch-source-btn" type="button">Trocar fonte</button>
-      </div>
-      <video id="preview" autoplay muted playsinline></video>
-      <div id="sharing-status"></div>
-      <div class="actions">
-        <button id="stop-share-btn" type="button">Parar compartilhamento</button>
-      </div>
-    </div>
-    <script src="./signaling-bundle.js"></script>
-    <script src="./renderer.js"></script>
+    <div id="root"></div>
+    <script src="./dist/main.js"></script>
   </body>
 </html>
