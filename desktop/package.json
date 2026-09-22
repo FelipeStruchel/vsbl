@@ -39,12 +39,20 @@
     "asarUnpack": [
       "native/build/Release/*.node"
     ],
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://vmi3248034.contaboserver.net/download/"
+      }
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
@@ -54,5 +62,8 @@
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     }
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
   }
 }

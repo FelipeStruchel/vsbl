@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, desktopCapturer, Menu, clipboard } = requir
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { autoUpdater } = require('electron-updater');
 const native = require('../native/index.js');
 const { checkPlatformSupported } = require('./platform-check');
 
@@ -136,26 +137,56 @@ app.whenReady().then(() => {
 
   const args = process.argv.slice(2);
 
-  ipcMain.once('test:done', (_event, info) => {
-    console.log('TEST_DONE', JSON.stringify(info));
-    app.quit();
-  });
-  ipcMain.once('test:error', (_event, message) => {
-    console.error('TEST_ERROR', message);
-    app.exit(1);
-  });
-
   win.webContents.on('console-message', (_event, _level, message) => {
     console.log('[renderer]', message);
   });
-  win.webContents.on('render-process-gone', (_event, details) => {
-    console.error('RENDER_PROCESS_GONE', JSON.stringify(details));
-    app.exit(1);
-  });
-  win.webContents.on('did-fail-load', (_event, code, description) => {
-    console.error('DID_FAIL_LOAD', code, description);
-    app.exit(1);
-  });
+
+  // Self-hosted update check (electron-builder's "generic" provider, served
+  // from the same VPS/Caddy that hosts the installer download -- see
+  // package.json's build.publish). Scoped to a real packaged run, same as
+  // the harness guards below: an unpacked dev run has no update feed to
+  // check, and a harness run must never make a network call or pop an OS
+  // notification mid-test. autoDownload/autoInstallOnAppQuit default to
+  // true, so this downloads silently in the background and installs on the
+  // next normal quit -- never forcing a restart mid-session. Quitting
+  // already ends any active share, so "install on quit" can never
+  // interrupt one.
+  if (!isHarnessMode && app.isPackaged) {
+    autoUpdater.on('error', (err) => {
+      console.error('[update] error', (err && err.message) || err);
+    });
+    setTimeout(() => {
+      autoUpdater.checkForUpdatesAndNotify().catch((err) => {
+        console.error('[update] checkForUpdatesAndNotify failed', (err && err.message) || err);
+      });
+    }, 10_000);
+  }
+
+  // These exist purely so a harness run fails loudly and exits instead of
+  // hanging: any renderer error/rejection, GPU crash, or failed navigation
+  // aborts the run. They must stay scoped to isHarnessMode -- registered
+  // unconditionally, they turn any ordinary renderer hiccup (e.g. an
+  // unhandled promise rejection from a WebRTC negotiation quirk) into the
+  // real, shipped app silently vanishing on a real user's machine with no
+  // dialog and no restart, which is exactly what happened here.
+  if (isHarnessMode) {
+    ipcMain.once('test:done', (_event, info) => {
+      console.log('TEST_DONE', JSON.stringify(info));
+      app.quit();
+    });
+    ipcMain.once('test:error', (_event, message) => {
+      console.error('TEST_ERROR', message);
+      app.exit(1);
+    });
+    win.webContents.on('render-process-gone', (_event, details) => {
+      console.error('RENDER_PROCESS_GONE', JSON.stringify(details));
+      app.exit(1);
+    });
+    win.webContents.on('did-fail-load', (_event, code, description) => {
+      console.error('DID_FAIL_LOAD', code, description);
+      app.exit(1);
+    });
+  }
 
   // Harness mode: `electron . -- --test <pid> <durationMs> <outPath> [exclude]`
   // drives the section-1.2 MediaStreamTrackGenerator spike non-interactively.

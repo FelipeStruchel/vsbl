@@ -31,12 +31,37 @@ app.
 ## Building an installer
 
 ```
+npm version <patch|minor|major>   # every release needs a version bump, see "Releasing an update" below
 npm run dist
 ```
 
-Produces an NSIS installer under `release/`. **The installer is unsigned.**
-Code signing and auto-update are explicitly out of scope for this change
-(see proposal.md's "Impact" section) — planned as follow-up work.
+Produces an NSIS installer, a `.blockmap`, and `latest.yml` under `release/`.
+**The installer is unsigned** (Code signing is still out of scope — see
+"What this means for users" below).
+
+### Releasing an update
+
+The packaged app checks `https://vmi3248034.contaboserver.net/download/latest.yml`
+on every launch (via `electron-updater`, `build.publish` in `package.json`)
+and silently downloads a newer version in the background, installing it the
+next time the app quits normally — never forcing a restart mid-share, since
+quitting already ends any share in progress.
+
+For a real update to be detected, every release must:
+
+1. Bump `version` in `package.json` (`npm version patch` etc.) — `latest.yml`
+   embeds this version, and electron-updater only offers an update if it's
+   newer than the running app's own `app.getVersion()`.
+2. `npm run dist` (on Windows — NSIS packaging doesn't run under WSL/Linux).
+3. Upload **all three** `release/` artifacts to the VPS's `vsbl-downloads/`
+   directory (served at `/download/` by Caddy) -- not just the `.exe`:
+   - `vsbl Setup <version>.exe`
+   - `vsbl Setup <version>.exe.blockmap`
+   - `latest.yml`
+
+   A stale `latest.yml` left over from a previous version means installed
+   apps won't see the new release at all, so it has to be overwritten every
+   time, alongside the new installer.
 
 ### What this means for users
 
@@ -46,4 +71,5 @@ first time someone runs it, with the safe-looking primary action being
 "Don't run". Users need to click "More info" and then "Run anyway" to
 proceed past this warning. This is expected and will remain true until a
 future change adds code signing — it is not a bug in the installer or the
-app itself.
+app itself. (This applies to the initial install only; once running,
+`electron-updater` replaces the app in place without re-showing this.)
