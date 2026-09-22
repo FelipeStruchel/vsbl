@@ -1,9 +1,18 @@
 // desktop/test/LivePanel.test.tsx
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { createStore } from "../renderer/state/store.js";
 import { LivePanel } from "../renderer/views/LivePanel.js";
 import type { CaptureApi } from "../renderer/services/capture.js";
+
+beforeEach(() => {
+  // AudioMeter's rAF loop subscribes to this (final-review fix #5); LivePanel
+  // renders AudioMeter unconditionally, so any render needs the bridge mocked.
+  (window as any).vsblDesktop = {
+    copyToClipboard: vi.fn(),
+    onVisibilityChange: vi.fn(() => () => {}),
+  };
+});
 
 function fakeCapture(overrides: Partial<CaptureApi> = {}): CaptureApi {
   return {

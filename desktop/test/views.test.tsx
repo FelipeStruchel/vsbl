@@ -1,10 +1,17 @@
 // desktop/test/views.test.tsx
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { StatusChip } from "../renderer/views/StatusChip.js";
 import { RoomChip } from "../renderer/views/RoomChip.js";
 import { AudioMeter } from "../renderer/views/AudioMeter.js";
 import { ViewerList } from "../renderer/views/ViewerList.js";
+
+beforeEach(() => {
+  // AudioMeter's rAF loop subscribes to this (final-review fix #5).
+  (window as any).vsblDesktop = {
+    onVisibilityChange: vi.fn(() => () => {}),
+  };
+});
 
 describe("StatusChip", () => {
   it("shows the label for each connection state", () => {

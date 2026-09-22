@@ -14,6 +14,10 @@ const SIGNALING_URL = "https://vmi3248034.contaboserver.net";
 const ROOM_BASE_URL = "https://vmi3248034.contaboserver.net";
 const JOIN_TIMEOUT_MS = 10_000;
 
+function applyAccentColor(color: ReturnType<typeof roomIdentity>["color"]): void {
+  document.documentElement.style.setProperty("--accent", `var(--room-${color})`);
+}
+
 export interface RoomReadyInfo {
   slug: string;
   url: string;
@@ -64,6 +68,11 @@ export function createSession(store: Store): SessionApi {
     if (store.getSnapshot().connection === "offline") store.patch({ connection: "reconnecting" });
   });
 
+  let windowVisible = true;
+  window.vsblDesktop.onVisibilityChange((visible) => {
+    windowVisible = visible;
+  });
+
   function makeHub(iceServers: IceServer[]): PeerHub {
     return new PeerHub(buildRTCConfiguration(iceServers), (to, data) => signaling!.signal(to, data), {
       onTrack: (peerId) => {
@@ -97,6 +106,7 @@ export function createSession(store: Store): SessionApi {
         retryScheduler.lost(peerId);
       },
       onMetrics: (peerId, metrics) => {
+        if (!windowVisible) return;
         const state = store.getSnapshot().viewers.get(peerId)?.state ?? "new";
         store.updateViewer(peerId, {
           metrics,
@@ -138,13 +148,17 @@ export function createSession(store: Store): SessionApi {
   function ensureLocalRoom(): string {
     if (currentSlug) return currentSlug;
     currentSlug = genSlug();
-    store.patch({ slug: currentSlug, roomName: roomIdentity(currentSlug).name });
+    const identity = roomIdentity(currentSlug);
+    store.patch({ slug: currentSlug, roomName: identity.name });
+    applyAccentColor(identity.color);
     return currentSlug;
   }
 
   function joinRoom(slug: string, password?: string): Promise<RoomReadyInfo> {
     currentSlug = slug;
-    store.patch({ slug, roomName: roomIdentity(slug).name });
+    const identity = roomIdentity(slug);
+    store.patch({ slug, roomName: identity.name });
+    applyAccentColor(identity.color);
     currentPassword = password;
     signaling = new Signaling(SIGNALING_URL);
     const s = signaling;
@@ -154,10 +168,13 @@ export function createSession(store: Store): SessionApi {
       const timeout = setTimeout(() => {
         if (settled) return;
         settled = true;
+        s.disconnect();
+        if (signaling === s) signaling = null;
         reject(new Error("timed out waiting for room-joined"));
       }, JOIN_TIMEOUT_MS);
 
       s.on("room-joined", (m) => {
+        if (signaling !== s) return;
         selfIsHost = m.isHost;
         hub?.closeAll();
         retryScheduler.clear();
@@ -178,12 +195,14 @@ export function createSession(store: Store): SessionApi {
       });
 
       s.on("peer-joined", (m: PeerInfo) => {
+        if (signaling !== s) return;
         peerRoles.set(m.id, m.isHost);
         syncViewers();
         if (selfIsHost && currentStream) void hub?.offer(m.id, currentStream);
       });
 
       s.on("signal", (m) => {
+        if (signaling !== s) return;
         const data = m.data as any;
         // A viewer whose connection dropped asks to renegotiate.
         if (data?.renegotiate && selfIsHost) {
@@ -195,6 +214,7 @@ export function createSession(store: Store): SessionApi {
       });
 
       s.on("peer-left", (m) => {
+        if (signaling !== s) return;
         peerRoles.delete(m.id);
         syncViewers();
         hub?.close(m.id);
@@ -202,10 +222,13 @@ export function createSession(store: Store): SessionApi {
       });
 
       s.on("error-msg", (m) => {
+        if (signaling !== s) return;
         store.patch({ error: m.message });
         if (!settled) {
           settled = true;
           clearTimeout(timeout);
+          s.disconnect();
+          if (signaling === s) signaling = null;
           reject(new Error(m.message));
         }
       });

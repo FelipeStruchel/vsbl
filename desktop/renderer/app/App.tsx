@@ -1,5 +1,5 @@
 // desktop/renderer/app/App.tsx
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { SetupView } from "../views/SetupView.js";
 import { LivePanel } from "../views/LivePanel.js";
@@ -17,6 +17,7 @@ export function App({
   capture: CaptureApi;
 }): JSX.Element {
   const state = useAppState(store);
+  const switchInFlightRef = useRef(false);
 
   // Spec §4.3: the room name/color show in the setup view before "Ir ao
   // vivo" is ever clicked -- generated once, locally, with no connection.
@@ -30,6 +31,8 @@ export function App({
       if (!snapshot.selectedSourceId) return;
 
       if (snapshot.phase === "switching") {
+        if (switchInFlightRef.current) return;
+        switchInFlightRef.current = true;
         try {
           await capture.switchSource(
             { sourceId: snapshot.selectedSourceId, qualityId: snapshot.qualityId, fps: snapshot.fps },
@@ -37,6 +40,8 @@ export function App({
           );
         } catch (err) {
           store.patch({ error: `Falha ao trocar de fonte: ${(err as Error).message}` });
+        } finally {
+          switchInFlightRef.current = false;
         }
         await window.vsblDesktop.setWindowMode(store.getSnapshot().mode);
         store.patch({ phase: "live" });
@@ -91,6 +96,7 @@ export function App({
   }, [store]);
 
   const handleCancelSwitch = useCallback(async () => {
+    if (switchInFlightRef.current) return; // a confirm is already committed -- can't meaningfully cancel mid-flight
     await window.vsblDesktop.setWindowMode(store.getSnapshot().mode);
     store.patch({ phase: "live" });
   }, [store]);

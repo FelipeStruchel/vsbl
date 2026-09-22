@@ -36,8 +36,24 @@ export function AudioMeter({
       }
       raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    const start = (): void => {
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    const stop = (): void => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+    start();
+    const unsubscribe = window.vsblDesktop.onVisibilityChange((visible) => {
+      if (visible) start();
+      else stop();
+    });
+    return () => {
+      stop();
+      unsubscribe();
+    };
   }, [active, levelRef]);
 
   if (audio.status === "unavailable") {

@@ -98,6 +98,10 @@ function createWindow() {
   Menu.setApplicationMenu(null);
 
   const win = new BrowserWindow({
+    width: 1000,
+    height: 640,
+    minWidth: 860,
+    minHeight: 560,
     show: !isHarnessMode,
     // The packaged .exe has the icon embedded via electron-builder's win.icon
     // config, but the *running window's* taskbar/Alt+Tab icon is a separate
