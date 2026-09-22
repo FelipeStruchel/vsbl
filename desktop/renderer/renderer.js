@@ -312,14 +312,15 @@ async function performSwitchSource({ sourceId, qualityId, fps }) {
   const newVideoStream = await navigator.mediaDevices.getUserMedia({ video: { mandatory } });
   const newTrack = newVideoStream.getVideoTracks()[0];
 
-  await window.__vsblRtc?.replaceVideoTrack(newTrack);
-
+  // Capture the outgoing track *before* replaceVideoTrack runs --
+  // window.__vsblRtc.replaceVideoTrack() already removes it from
+  // activeShare.stream and adds newTrack in its place (same MediaStream
+  // instance), so re-reading getVideoTracks()[0] afterward would return
+  // newTrack itself, not the old one. That mislabeling used to make this
+  // function immediately .stop() the track it had just switched to.
   const oldTrack = activeShare.stream.getVideoTracks()[0];
-  if (oldTrack) {
-    activeShare.stream.removeTrack(oldTrack);
-    oldTrack.stop();
-  }
-  activeShare.stream.addTrack(newTrack);
+  await window.__vsblRtc?.replaceVideoTrack(newTrack);
+  if (oldTrack) oldTrack.stop();
 
   isSwitchingSource = false;
   document.getElementById('picker-view').hidden = true;
@@ -437,6 +438,11 @@ function stopShare() {
   if (!activeShare) {
     return;
   }
+  // Must run before the tracks are stopped below: this is what actually
+  // makes each viewer's RTCPeerConnection go "disconnected"/"closed" and
+  // their tile disappear -- ending the local track alone never touches any
+  // connectionState (see stopSharing()'s doc comment in signaling-entry.ts).
+  window.__vsblRtc?.stopSharing();
   activeShare.stream.getTracks().forEach((track) => track.stop());
   if (activeShare.stopAudio) {
     activeShare.stopAudio();

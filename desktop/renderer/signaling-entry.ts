@@ -3,7 +3,7 @@
 // context) so they load in the Electron renderer exactly as they do in the
 // browser build.
 import { Signaling } from "../../web/src/signaling.js";
-import { PeerHub } from "../../web/src/rtc.js";
+import { PeerHub, RetryScheduler } from "../../web/src/rtc.js";
 import { genSlug, buildRTCConfiguration } from "../../web/src/ice.js";
 import type { IceServer, PeerInfo } from "../../web/src/protocol.js";
 import {
@@ -45,6 +45,17 @@ function updateViewerCount(): void {
   for (const cb of viewerCountCallbacks) cb(count);
 }
 
+/** Host-only reconnect: tear down the stale RTCPeerConnection and re-offer
+ * the current stream under a fresh one. Mirrors web/src/main.ts's identical
+ * host-side branch -- this app never had this at all before (onState just
+ * logged), which meant a host-side ICE hiccup required restarting the
+ * share to recover. */
+function reconnect(peerId: string): void {
+  hub?.reset(peerId);
+  if (currentStream) void hub?.offer(peerId, currentStream);
+}
+const retryScheduler = new RetryScheduler(reconnect);
+
 function makeHub(iceServers: IceServer[]): PeerHub {
   return new PeerHub(buildRTCConfiguration(iceServers), (to, data) => signaling!.signal(to, data), {
     onTrack: (peerId) => {
@@ -54,6 +65,18 @@ function makeHub(iceServers: IceServer[]): PeerHub {
     },
     onState: (peerId, state) => {
       console.log("[rtc] peer", peerId, state);
+      if (state === "connected") {
+        retryScheduler.recovered(peerId);
+        return;
+      }
+      // Same "connecting"/"new" exclusion as web/src/main.ts's onState --
+      // those are ordinary steps on the way to "connected", not a lost
+      // connection.
+      if (state !== "disconnected" && state !== "failed" && state !== "closed") return;
+      hub?.close(peerId);
+      // Keeps retrying with backoff instead of giving up after one shot --
+      // a real outage can easily outlast a single immediate retry.
+      retryScheduler.lost(peerId);
     },
   });
 }
@@ -70,6 +93,7 @@ function joinRoom(slug: string, password?: string): void {
   signaling.on("room-joined", (m) => {
     selfIsHost = m.isHost;
     hub?.closeAll();
+    retryScheduler.clear();
     hub = makeHub(m.iceServers);
     console.log("[rtc] room-joined", JSON.stringify({ isHost: m.isHost, peers: m.peers }));
     if (selfIsHost && currentStream) {
@@ -99,13 +123,26 @@ function joinRoom(slug: string, password?: string): void {
   });
 
   signaling.on("signal", (m) => {
-    void hub?.accept(m.from, m.data);
+    const data = m.data as any;
+    // A viewer whose connection dropped asks to renegotiate (see
+    // web/src/main.ts's identical handler, the reference implementation --
+    // this app never had this branch, so a viewer's reconnect() call landed
+    // on hub.accept() below, which no-ops for a payload that's neither
+    // {sdp} nor {candidate}. The host silently never re-offered, so the
+    // viewer's auto/manual reconnect could never actually succeed.
+    if (data?.renegotiate && selfIsHost) {
+      hub?.reset(m.from);
+      if (currentStream) void hub?.offer(m.from, currentStream);
+      return;
+    }
+    void hub?.accept(m.from, data);
   });
 
   signaling.on("peer-left", (m) => {
     peerRoles.delete(m.id);
     updateViewerCount();
     hub?.close(m.id);
+    retryScheduler.stop(m.id);
   });
 
   signaling.on("error-msg", (m) => {
@@ -134,6 +171,17 @@ function createRoom(password?: string): void {
  * handlers above). */
 function offerStreamToAllPeers(stream: MediaStream): void {
   currentStream = stream;
+  // Peers who joined the room before sharing started are sitting in
+  // peerRoles with no offer ever sent to them -- peer-joined only offers to
+  // peers arriving *after* this point, and room-joined only covers this
+  // host's own (re)join. Without this loop those pre-existing viewers never
+  // get a track, and since no RTCPeerConnection was ever created for them,
+  // they have no connectionstatechange to trigger a reconnect either -- the
+  // only way out was the manual "tentar novamente" button, and only once
+  // the renegotiate handler above actually existed.
+  if (selfIsHost) {
+    for (const id of peerRoles.keys()) void hub?.offer(id, stream);
+  }
 }
 
 /** Swaps the video track on every connected peer without renegotiating (see
@@ -150,8 +198,23 @@ async function replaceVideoTrack(newTrack: MediaStreamTrack): Promise<void> {
   }
 }
 
+/** Closes every peer connection without leaving the room or disconnecting
+ * signaling -- used when the host clicks "Parar compartilhamento". Stopping
+ * the local capture track alone never changes any RTCPeerConnection's
+ * connectionState (same fact documented in web/src/main.ts §7.2), so
+ * without this a viewer's video just freezes on the last frame forever
+ * instead of the tile disappearing and the empty-state message showing.
+ * Staying in the room (unlike leaveRoom()) means a later "start sharing"
+ * can offer to these same peers again immediately. */
+function stopSharing(): void {
+  hub?.closeAll();
+  retryScheduler.clear();
+  currentStream = null;
+}
+
 function leaveRoom(): void {
   hub?.closeAll();
+  retryScheduler.clear();
   hub = null;
   signaling?.disconnect();
   signaling = null;
@@ -164,6 +227,7 @@ function leaveRoom(): void {
   createRoom,
   offerStreamToAllPeers,
   replaceVideoTrack,
+  stopSharing,
   leaveRoom,
   onRoomReady,
   onViewerCountChange,
