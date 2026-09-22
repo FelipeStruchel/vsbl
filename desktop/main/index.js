@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, Menu, clipboard, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -41,6 +41,56 @@ if (isHarnessMode) {
   app.setPath('userData', path.join(os.tmpdir(), 'vsbl-desktop-test-' + Date.now()));
 }
 
+// Three fixed window presets (spec §4.2). "setup" restores whatever size
+// the user last resized it to there (savedSetupBounds); "compact" and
+// "expanded" are fixed. Background throttling is tied to the same
+// transition (spec §4.6): timers (the signaling heartbeat, metrics
+// polling, the audio meter) must keep running at full rate while the
+// window is covered by a game or minimized during a live share, which
+// Chromium's default throttling would otherwise slow down.
+const WINDOW_MODES = {
+  setup: { width: 1000, height: 640, minWidth: 860, minHeight: 560, resizable: true },
+  compact: { width: 380, height: 230, minWidth: 380, minHeight: 230, resizable: false },
+  expanded: { width: 960, height: 620, minWidth: 760, minHeight: 520, resizable: true },
+};
+
+let currentWindowMode = 'setup';
+let savedSetupBounds = null;
+
+function applyWindowMode(win, mode) {
+  const config = WINDOW_MODES[mode];
+  if (!config) throw new Error(`unknown window mode: ${mode}`);
+
+  if (currentWindowMode === 'setup' && mode !== 'setup') {
+    savedSetupBounds = win.getBounds();
+  }
+
+  win.setResizable(config.resizable);
+  win.setMinimumSize(config.minWidth, config.minHeight);
+
+  const targetWidth = mode === 'setup' && savedSetupBounds ? savedSetupBounds.width : config.width;
+  const targetHeight = mode === 'setup' && savedSetupBounds ? savedSetupBounds.height : config.height;
+
+  // Keep the top-left corner in place, but never let the window end up
+  // partly or fully off-screen after a size change.
+  const display = screen.getDisplayMatching(win.getBounds());
+  const wa = display.workArea;
+  const [curX, curY] = win.getPosition();
+  const x = Math.min(Math.max(curX, wa.x), wa.x + wa.width - targetWidth);
+  const y = Math.min(Math.max(curY, wa.y), wa.y + wa.height - targetHeight);
+
+  win.setBounds({ x, y, width: targetWidth, height: targetHeight });
+  win.webContents.setBackgroundThrottling(mode === 'setup');
+  currentWindowMode = mode;
+  return { width: targetWidth, height: targetHeight };
+}
+
+ipcMain.handle('window:set-mode', (event, mode) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win) return { width: 0, height: 0 };
+  return applyWindowMode(win, mode);
+});
+
 function createWindow() {
   // Removes the default File/Edit/View/Window/Help menu bar -- this app has
   // no use for it (no text editing, no window-menu commands) and it just
@@ -61,6 +111,16 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  // Lets the renderer pause the audio meter and metrics polling instead of
+  // burning CPU next to whatever the user is sharing (spec §4.6) -- covers
+  // both minimize/restore and hide/show (e.g. Alt+Tab-away on some window
+  // managers fires hide, not minimize).
+  win.on('minimize', () => win.webContents.send('window:visibility', false));
+  win.on('restore', () => win.webContents.send('window:visibility', true));
+  win.on('hide', () => win.webContents.send('window:visibility', false));
+  win.on('show', () => win.webContents.send('window:visibility', true));
+
   return win;
 }
 
@@ -94,7 +154,7 @@ ipcMain.handle('save:file', (_event, filePath, arrayBuffer) => {
 ipcMain.handle('sources:list', async () => {
   const sources = await desktopCapturer.getSources({
     types: ['window', 'screen'],
-    thumbnailSize: { width: 300, height: 200 },
+    thumbnailSize: { width: 480, height: 270 },
   });
   return sources.map((s) => ({
     id: s.id,
