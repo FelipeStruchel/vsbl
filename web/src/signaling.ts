@@ -1,10 +1,14 @@
 import { io, type Socket } from "socket.io-client";
-import type { RoomJoined, PeerJoined, PeerLeft, SignalMsg, ErrorMsg } from "./protocol.js";
+import type {
+  RoomJoined, PeerJoined, PeerLeft, PeerSharing, PeerStoppedSharing, SignalMsg, ErrorMsg,
+} from "./protocol.js";
 
 type Handlers = {
   "room-joined": (m: RoomJoined) => void;
   "peer-joined": (m: PeerJoined) => void;
   "peer-left": (m: PeerLeft) => void;
+  "peer-sharing": (m: PeerSharing) => void;
+  "peer-stopped-sharing": (m: PeerStoppedSharing) => void;
   "signal": (m: SignalMsg) => void;
   "error-msg": (m: ErrorMsg) => void;
 };
@@ -36,16 +40,25 @@ export class Signaling {
     this.socket.on(event as string, cb as (...args: unknown[]) => void);
   }
 
-  /** asPresenter is only ever sent (as `true`) by the desktop app joining a
-   * room it didn't create (spec 2 §6.5) -- web/src/main.ts never passes it,
-   * so a plain viewer's join-room payload is unchanged from before. */
-  joinRoom(slug: string, password?: string, asPresenter?: boolean): void {
+  /** No more asPresenter -- joining a room never carries a role (spec 3:
+   * sharing is a live toggle, not a join-time grant). username is whatever
+   * the caller currently has (its saved value, or a freshly edited one);
+   * omitted entirely when undefined, so a caller with nothing new to say
+   * never overwrites what the session already has saved
+   * (signaling/src/rooms.ts's upsert keeps the existing value on a null
+   * username). */
+  joinRoom(slug: string, password?: string, username?: string): void {
     this.socket.emit("join-room", {
       slug,
       clientId: this.clientId,
       ...(password !== undefined ? { password } : {}),
-      ...(asPresenter ? { asPresenter: true } : {}),
+      ...(username !== undefined ? { username } : {}),
     });
   }
+  /** Tells the server this peer is presenting now, or has stopped. Any
+   * connected peer may call these at any time -- there is no permission
+   * check, no join-time role (spec 3 §2/§3). */
+  startSharing(): void { this.socket.emit("start-sharing"); }
+  stopSharing(): void { this.socket.emit("stop-sharing"); }
   signal(to: string, data: unknown): void { this.socket.emit("signal", { to, data }); }
 }
