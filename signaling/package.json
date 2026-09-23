@@ -10,10 +10,12 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "pg": "^8.13.1",
     "socket.io": "^4.8.3"
   },
   "devDependencies": {
     "@types/node": "^26.4.1",
+    "@types/pg": "^8.11.10",
     "socket.io-client": "^4.8.3",
     "tsx": "^4.23.13",
     "typescript": "^7.0.2",

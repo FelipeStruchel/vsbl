@@ -1,0 +1,13 @@
+# signaling/docker-compose.test.yml
+# Ephemeral Postgres for `npm test` in this package only -- NOT the
+# production docker-compose.yml at the repo root (see ../docker-compose.yml
+# for that, added in Task 5). Data is disposable; no named volume.
+services:
+  postgres-test:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: vsbl_test
+      POSTGRES_USER: vsbl
+      POSTGRES_PASSWORD: vsbl
+    ports:
+      - "55433:5432"
