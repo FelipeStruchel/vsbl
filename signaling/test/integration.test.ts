@@ -295,6 +295,18 @@ describe("signaling server", () => {
     expect(bj.isHost).toBe(false);
   });
 
+  it("room-joined reports roomCreated: true for a brand-new room and false when joining an existing one", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    const aj = await once<any>(a, "room-joined");
+    expect(aj.roomCreated).toBe(true);
+
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.roomCreated).toBe(false);
+  });
+
   it("does not crash the process when a transient DB error occurs during join-room", async () => {
     const a = await connect();
     // Simulate a transient Postgres failure for exactly the next query.

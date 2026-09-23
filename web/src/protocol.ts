@@ -4,6 +4,7 @@ export interface IceServer { urls: string | string[]; username?: string; credent
 export interface RoomJoined {
   selfId: string;
   isHost: boolean;
+  roomCreated: boolean;
   peers: PeerInfo[];
   iceServers: IceServer[];
 }

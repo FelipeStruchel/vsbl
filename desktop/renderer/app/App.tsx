@@ -56,14 +56,14 @@ export function App({
       if (!hadRoomBefore) {
         try {
           if (joinSlug) {
-            await session.joinRoom(joinSlug, password);
+            await session.joinRoom(joinSlug, password, true, true);
           } else {
             await session.connect(password);
           }
-        } catch {
+        } catch (err) {
           store.patch({
             phase: "setup",
-            error: joinSlug ? "Não foi possível entrar nessa sala." : "Não foi possível abrir a sala.",
+            error: joinSlug ? (err as Error).message : "Não foi possível abrir a sala.",
           });
           return;
         }

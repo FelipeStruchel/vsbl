@@ -56,6 +56,7 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
           socket.emit("room-joined", {
             selfId: socket.id,
             isHost: self.isHost,
+            roomCreated: self.roomCreated,
             peers: (await rooms.peers(slug)).filter((p) => p.id !== socket.id),
             iceServers: buildIceServers(cfg.turnHost, cfg.turnSecret, cfg.turnTtlSeconds, Date.now()),
           });

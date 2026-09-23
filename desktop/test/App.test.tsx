@@ -188,7 +188,27 @@ describe("App", () => {
     fireEvent.click(screen.getByText("Ir ao vivo"));
 
     await waitFor(() => expect(store.getSnapshot().phase).toBe("live"));
-    expect(session.joinRoom).toHaveBeenCalledWith("abcdefghijkl", undefined);
+    expect(session.joinRoom).toHaveBeenCalledWith("abcdefghijkl", undefined, true, true);
     expect(session.connect).not.toHaveBeenCalled();
+  });
+
+  it("shows a distinct error when the pasted link's room doesn't exist yet", async () => {
+    const store = createStore();
+    const session = fakeSession({
+      joinRoom: vi.fn().mockRejectedValue(new Error("Nenhuma sala com esse link foi encontrada; uma nova foi criada.")),
+    });
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+
+    fireEvent.click(screen.getByText("Entrar com um link"));
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
+    fireEvent.click(screen.getByText("Ir ao vivo"));
+
+    await waitFor(() =>
+      expect(store.getSnapshot().error).toBe("Nenhuma sala com esse link foi encontrada; uma nova foi criada."),
+    );
+    expect(store.getSnapshot().phase).toBe("setup");
   });
 });

@@ -6,6 +6,10 @@ export interface PeerInfo {
   isHost: boolean;
 }
 
+export interface JoinResult extends PeerInfo {
+  roomCreated: boolean;
+}
+
 export interface JoinRejected {
   error: "password-required" | "password-incorrect";
 }
@@ -19,6 +23,7 @@ interface LivePeer {
   id: string;
   sessionId: string;
   isHost: boolean;
+  roomCreated: boolean;
 }
 
 function sha256(input: string): string {
@@ -43,10 +48,10 @@ export class RoomRegistry {
     password?: string,
     clientId?: string,
     asPresenter?: boolean,
-  ): Promise<PeerInfo | JoinRejected> {
+  ): Promise<JoinResult | JoinRejected> {
     const roomLive = this.live.get(slug);
     const existingPeer = roomLive?.get(peerId);
-    if (existingPeer) return { id: peerId, isHost: existingPeer.isHost };
+    if (existingPeer) return { id: peerId, isHost: existingPeer.isHost, roomCreated: existingPeer.roomCreated };
 
     // No clientId (raw socket.io test clients): a one-shot anonymous
     // session, identical in spirit to today's peerId fallback -- never
@@ -76,12 +81,12 @@ export class RoomRegistry {
 
     const live = this.live.get(slug) ?? new Map<string, LivePeer>();
     this.live.set(slug, live);
-    live.set(peerId, { id: peerId, sessionId, isHost });
+    live.set(peerId, { id: peerId, sessionId, isHost, roomCreated: justCreated });
     this.index.set(peerId, slug);
     // A join means the room isn't empty anymore -- clear any pending TTL.
     await this.pool.query("UPDATE rooms SET empty_since = NULL WHERE id = $1", [room.id]);
 
-    return { id: peerId, isHost };
+    return { id: peerId, isHost, roomCreated: justCreated };
   }
 
   async leave(peerId: string): Promise<{ slug: string; peer: PeerInfo } | null> {

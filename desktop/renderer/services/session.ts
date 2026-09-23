@@ -29,14 +29,17 @@ export interface SessionApi {
    * shows in the setup view before "Ir ao vivo" is clicked. */
   ensureLocalRoom(): string;
   /** Connects and joins an explicit slug (creating the room if it's new),
-   * resolving once room-joined confirms. Rejects after JOIN_TIMEOUT_MS or
-   * on error-msg -- spec §4.4 step 2. asPresenter defaults to true: the
-   * desktop app has no viewer mode, so every room it joins -- whether it
-   * created the room or is joining one by link (spec 2 §6.5) -- it joins
-   * to present. Exposed mainly for the --verify-e2e harness (Task 21) and
-   * the "Entrar com um link" UI (Task 13); the "Ir ao vivo"-from-scratch
-   * flow uses connect() below instead. */
-  joinRoom(slug: string, password?: string, asPresenter?: boolean): Promise<RoomReadyInfo>;
+   * resolving once room-joined confirms. Rejects after JOIN_TIMEOUT_MS,
+   * on error-msg, or (when expectExisting is true) if the server reports
+   * the room was just created -- meaning no room with that slug existed,
+   * so this wasn't really a join at all (spec 2 §6.5's join-by-link flow
+   * sets this to distinguish "joined an existing room" from "typo'd a
+   * link and silently created an empty one"). Exposed mainly for the
+   * --verify-e2e harness (Task 21) and the "Entrar com um link" UI
+   * (Task 13); the "Ir ao vivo"-from-scratch flow uses connect() below
+   * instead, which never sets expectExisting (creating a room IS the
+   * point there). */
+  joinRoom(slug: string, password?: string, asPresenter?: boolean, expectExisting?: boolean): Promise<RoomReadyInfo>;
   /** connect() is joinRoom() under ensureLocalRoom()'s locally-generated
    * slug -- what the real "Ir ao vivo" flow (Task 19) calls. */
   connect(password?: string): Promise<RoomReadyInfo>;
@@ -157,7 +160,7 @@ export function createSession(store: Store, clientId: string): SessionApi {
     return currentSlug;
   }
 
-  function joinRoom(slug: string, password?: string, asPresenter = true): Promise<RoomReadyInfo> {
+  function joinRoom(slug: string, password?: string, asPresenter = true, expectExisting = false): Promise<RoomReadyInfo> {
     currentSlug = slug;
     const identity = roomIdentity(slug);
     store.patch({ slug, roomName: identity.name });
@@ -178,6 +181,16 @@ export function createSession(store: Store, clientId: string): SessionApi {
 
       s.on("room-joined", (m) => {
         if (signaling !== s) return;
+        if (expectExisting && m.roomCreated) {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timeout);
+            s.disconnect();
+            if (signaling === s) signaling = null;
+            reject(new Error("Nenhuma sala com esse link foi encontrada; uma nova foi criada."));
+          }
+          return;
+        }
         selfIsHost = m.isHost;
         hub?.closeAll();
         retryScheduler.clear();
