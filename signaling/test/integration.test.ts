@@ -294,4 +294,28 @@ describe("signaling server", () => {
     const bj = await once<any>(b, "room-joined");
     expect(bj.isHost).toBe(false);
   });
+
+  it("does not crash the process when a transient DB error occurs during join-room", async () => {
+    const a = await connect();
+    // Simulate a transient Postgres failure for exactly the next query.
+    const originalQuery = pool.query.bind(pool);
+    let failedOnce = false;
+    (pool as any).query = (...args: any[]) => {
+      if (!failedOnce) {
+        failedOnce = true;
+        return Promise.reject(new Error("simulated transient DB error"));
+      }
+      return originalQuery(...args);
+    };
+    a.emit("join-room", { slug: "game-room" });
+    const err = await once<any>(a, "error-msg");
+    expect(err.code).toBe("server-error");
+    (pool as any).query = originalQuery;
+
+    // A fresh join (pool restored) still works -- the process/server didn't crash.
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(true);
+  });
 });
