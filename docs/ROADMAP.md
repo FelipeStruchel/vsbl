@@ -66,14 +66,17 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
 
 ## Depois da spec 2
 
-- **Multi-host / compartilhamento simultâneo** (spec própria, ainda sem brainstorm) —
-  várias pessoas compartilhando tela ao mesmo tempo na mesma sala, estilo Discord. Muda o
-  modelo de sala (`PeerHub` hoje assume uma stream de saída só, tanto no host web quanto
-  no desktop), a UI (várias tiles ao mesmo tempo), e depende do schema de sessão da spec 2
-  já estar pronto pra múltiplos apresentadores. Questões em aberto: todo peer pode virar
-  apresentador ou existe um "dono" da sala separado de "quem tá compartilhando agora"; como
-  a UI mostra várias streams ao mesmo tempo (grid? uma de cada vez?); impacto no relay de
-  TURN/banda da VPS com N streams simultâneas.
+- **Multi-apresentador — versão permanente/efêmea** (spec própria, ainda sem brainstorm) —
+  hoje a spec 2 já entrega uma versão mínima (entrar numa sala existente pelo link vira
+  apresentador também, seção 6.5 do spec) — o que falta é a versão "tipo Discord" de
+  verdade: alguém que já está na sala como espectador virar apresentador na hora, sem
+  precisar reentrar com um link nenhum. No `web/` isso é relativamente barato (reaproveita
+  quase todo o código de host já existente, só precisa de um sinal `become-presenter` e o
+  botão de compartilhar ficar visível pra qualquer um). No desktop, só faz sentido depois
+  do app ganhar modo de espectador (ver "Norte" abaixo) — sem isso, não existe "de onde"
+  virar apresentador. Questões que ainda ficam em aberto quando chegar lá: como a UI mostra
+  várias streams ao mesmo tempo (grid? uma de cada vez?); impacto no relay de TURN/banda da
+  VPS com N streams simultâneas.
 
 ## Norte (visão de longo prazo, sem spec ainda)
 
