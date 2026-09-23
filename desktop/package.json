@@ -1,6 +1,6 @@
 {
   "name": "vsbl-desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "vsbl native Windows host app: screen + system-audio capture with single-app exclusion, using the existing web/ signaling and WebRTC layer.",
   "author": "Felipe Struchel",
@@ -30,7 +30,10 @@
   "build": {
     "appId": "com.vsbl.desktop",
     "productName": "vsbl",
-    "electronLanguages": ["pt-BR", "en-US"],
+    "electronLanguages": [
+      "pt-BR",
+      "en-US"
+    ],
     "directories": {
       "output": "release"
     },
@@ -70,7 +73,9 @@
     "protocols": [
       {
         "name": "vsbl Room Link",
-        "schemes": ["vsbl"]
+        "schemes": [
+          "vsbl"
+        ]
       }
     ],
     "nsis": {
