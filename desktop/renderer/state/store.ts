@@ -9,13 +9,26 @@ export interface SourceInfo {
   thumbnailDataUrl: string | null;
 }
 
-export interface ViewerEntry {
+/** One entry per other peer currently in the room. WebRTC is bidirectional
+ * on a single RTCPeerConnection per pair, so "how good is my connection to
+ * them" (state/metrics/health) and "what are they sending me" (sharing/
+ * stream) are two aspects of the same relationship, not two separate ones
+ * -- spec 3's design deliberately unifies what used to be a host-only
+ * `ViewerEntry` with the new "peer I might be receiving from" concept. */
+export interface RemotePeer {
+  isOwner: boolean;
+  sharing: boolean;
+  username: string;
   state: RTCPeerConnectionState;
   metrics: ConnectionMetrics;
   health: ViewerHealth;
+  stream: MediaStream | null;
 }
 
-export type Phase = "setup" | "starting" | "live" | "switching" | "stopping";
+/** Presence in the room and my own sharing are independent now (spec 3
+ * §6.1) -- entering a room no longer implies, or requires, sharing. */
+export type RoomPhase = "not-in-room" | "joining" | "in-room";
+export type SharingPhase = "idle" | "starting" | "sharing" | "switching" | "stopping";
 export type WindowMode = "setup" | "compact" | "expanded";
 export type ConnectionState = "online" | "reconnecting" | "offline";
 export type AudioState =
@@ -24,49 +37,62 @@ export type AudioState =
   | { status: "unavailable"; reason: "capture-failed" | "no-app-selected" };
 
 export interface AppState {
-  phase: Phase;
+  roomPhase: RoomPhase;
+  sharingPhase: SharingPhase;
   mode: WindowMode;
   slug: string | null;
   roomName: string | null;
   /** The shareable room URL, only set once the server has confirmed the
-   * join (spec: "a locally-generated slug the server never acked isn't a
-   * link worth showing") -- null in setup, non-null from "live" onward
-   * until leaveRoom(). Distinct from slug/roomName, which are set as soon
-   * as ensureLocalRoom() generates a slug, before any connection. */
+   * join -- null before that, non-null from "in-room" onward until
+   * leaveRoom(). */
   url: string | null;
   password: string | undefined;
+  isOwner: boolean;
+  /** Editable every time before joining (spec 3 §5) -- pre-filled from the
+   * session's saved value at boot (Task 9's main.tsx), never silently
+   * reused without the chance to change it. */
+  username: string;
   sources: SourceInfo[];
   selectedSourceId: string | null;
   excludePid: number | null;
   qualityId: string;
   fps: number;
   connection: ConnectionState;
-  viewers: ReadonlyMap<string, ViewerEntry>;
+  peers: ReadonlyMap<string, RemotePeer>;
   audio: AudioState;
   alwaysOnTop: boolean;
   error: string | null;
 }
 
 export const DEFAULT_STATE: AppState = {
-  phase: "setup",
+  roomPhase: "not-in-room",
+  sharingPhase: "idle",
   mode: "setup",
   slug: null,
   roomName: null,
   url: null,
   password: undefined,
+  isOwner: false,
+  username: "",
   sources: [],
   selectedSourceId: null,
   excludePid: null,
   qualityId: "1080p",
   fps: 30,
   connection: "offline",
-  viewers: new Map(),
+  peers: new Map(),
   audio: { status: "unavailable", reason: "no-app-selected" },
   alwaysOnTop: false,
   error: null,
 };
 
 const EMPTY_METRICS: ConnectionMetrics = { rttMs: null, fps: null, limitation: null };
+const EMPTY_PEER: Omit<RemotePeer, "isOwner" | "sharing" | "username"> = {
+  state: "new",
+  metrics: EMPTY_METRICS,
+  health: "connecting",
+  stream: null,
+};
 
 type Listener = () => void;
 
@@ -92,42 +118,46 @@ export function createStore(initial: AppState = DEFAULT_STATE) {
     notify();
   }
 
-  function updateViewer(peerId: string, entryPatch: Partial<ViewerEntry>): void {
-    const existing = state.viewers.get(peerId);
-    const next: ViewerEntry = {
-      state: entryPatch.state ?? existing?.state ?? "new",
-      metrics: entryPatch.metrics ?? existing?.metrics ?? EMPTY_METRICS,
-      health: entryPatch.health ?? existing?.health ?? "connecting",
+  function updatePeer(peerId: string, entryPatch: Partial<RemotePeer>): void {
+    const existing = state.peers.get(peerId);
+    const next: RemotePeer = {
+      isOwner: entryPatch.isOwner ?? existing?.isOwner ?? false,
+      sharing: entryPatch.sharing ?? existing?.sharing ?? false,
+      username: entryPatch.username ?? existing?.username ?? "Anônimo",
+      state: entryPatch.state ?? existing?.state ?? EMPTY_PEER.state,
+      metrics: entryPatch.metrics ?? existing?.metrics ?? EMPTY_PEER.metrics,
+      health: entryPatch.health ?? existing?.health ?? EMPTY_PEER.health,
+      stream: entryPatch.stream !== undefined ? entryPatch.stream : (existing?.stream ?? null),
     };
-    const viewers = new Map(state.viewers);
-    viewers.set(peerId, next);
-    patch({ viewers });
+    const peers = new Map(state.peers);
+    peers.set(peerId, next);
+    patch({ peers });
   }
 
-  function removeViewer(peerId: string): void {
-    if (!state.viewers.has(peerId)) return;
-    const viewers = new Map(state.viewers);
-    viewers.delete(peerId);
-    patch({ viewers });
+  function removePeer(peerId: string): void {
+    if (!state.peers.has(peerId)) return;
+    const peers = new Map(state.peers);
+    peers.delete(peerId);
+    patch({ peers });
   }
 
-  function clearViewers(): void {
-    if (state.viewers.size === 0) return;
-    patch({ viewers: new Map() });
+  function clearPeers(): void {
+    if (state.peers.size === 0) return;
+    patch({ peers: new Map() });
   }
 
-  return { getSnapshot, subscribe, patch, updateViewer, removeViewer, clearViewers };
+  return { getSnapshot, subscribe, patch, updatePeer, removePeer, clearPeers };
 }
 
 export type Store = ReturnType<typeof createStore>;
 
 const HEALTH_RANK: Record<ViewerHealth, number> = { good: 0, connecting: 1, weak: 2, bad: 3 };
 
-/** The single worst health across every current viewer, or null with none
- * connected -- drives the compact panel's one-line summary (spec §5.2). */
-export function worstViewerHealth(viewers: ReadonlyMap<string, ViewerEntry>): ViewerHealth | null {
+/** The single worst health across every current peer, or null with none
+ * connected -- drives the compact panel's one-line summary. */
+export function worstPeerHealth(peers: ReadonlyMap<string, RemotePeer>): ViewerHealth | null {
   let worst: ViewerHealth | null = null;
-  for (const { health } of viewers.values()) {
+  for (const { health } of peers.values()) {
     if (worst === null || HEALTH_RANK[health] > HEALTH_RANK[worst]) worst = health;
   }
   return worst;

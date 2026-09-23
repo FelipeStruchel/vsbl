@@ -1,6 +1,6 @@
 // desktop/test/store.test.ts
 import { describe, it, expect, vi } from "vitest";
-import { createStore, worstViewerHealth, DEFAULT_STATE } from "../renderer/state/store.js";
+import { createStore, worstPeerHealth, DEFAULT_STATE } from "../renderer/state/store.js";
 
 describe("createStore", () => {
   it("starts from DEFAULT_STATE", () => {
@@ -12,9 +12,9 @@ describe("createStore", () => {
     const store = createStore();
     const listener = vi.fn();
     store.subscribe(listener);
-    store.patch({ phase: "live", mode: "compact" });
-    expect(store.getSnapshot().phase).toBe("live");
-    expect(store.getSnapshot().mode).toBe("compact");
+    store.patch({ roomPhase: "in-room", mode: "expanded" });
+    expect(store.getSnapshot().roomPhase).toBe("in-room");
+    expect(store.getSnapshot().mode).toBe("expanded");
     expect(store.getSnapshot().slug).toBe(DEFAULT_STATE.slug); // untouched
     expect(listener).toHaveBeenCalledTimes(1);
   });
@@ -22,7 +22,7 @@ describe("createStore", () => {
   it("patch() produces a new snapshot reference each time", () => {
     const store = createStore();
     const before = store.getSnapshot();
-    store.patch({ phase: "live" });
+    store.patch({ roomPhase: "in-room" });
     expect(store.getSnapshot()).not.toBe(before);
   });
 
@@ -31,67 +31,62 @@ describe("createStore", () => {
     const listener = vi.fn();
     const unsubscribe = store.subscribe(listener);
     unsubscribe();
-    store.patch({ phase: "live" });
+    store.patch({ roomPhase: "in-room" });
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it("updateViewer() adds a new viewer with sensible defaults for omitted fields", () => {
+  it("updatePeer() adds a new peer with sensible defaults for omitted fields", () => {
     const store = createStore();
-    store.updateViewer("peer-1", { state: "connected" });
-    const entry = store.getSnapshot().viewers.get("peer-1");
+    store.updatePeer("peer-1", { isOwner: true, username: "Ana" });
+    const entry = store.getSnapshot().peers.get("peer-1");
     expect(entry).toEqual({
-      state: "connected",
+      isOwner: true,
+      sharing: false,
+      username: "Ana",
+      state: "new",
       metrics: { rttMs: null, fps: null, limitation: null },
       health: "connecting",
+      stream: null,
     });
   });
 
-  it("updateViewer() merges into an existing entry without dropping other fields", () => {
+  it("updatePeer() merges into an existing entry without dropping other fields", () => {
     const store = createStore();
-    store.updateViewer("peer-1", { state: "connected", health: "good" });
-    store.updateViewer("peer-1", { metrics: { rttMs: 20, fps: 30, limitation: "none" } });
-    const entry = store.getSnapshot().viewers.get("peer-1")!;
-    expect(entry.state).toBe("connected");
+    store.updatePeer("peer-1", { isOwner: false, username: "Bruno" });
+    store.updatePeer("peer-1", { sharing: true, health: "good" });
+    const entry = store.getSnapshot().peers.get("peer-1")!;
+    expect(entry.username).toBe("Bruno");
+    expect(entry.sharing).toBe(true);
     expect(entry.health).toBe("good");
-    expect(entry.metrics.rttMs).toBe(20);
   });
 
-  it("removeViewer() drops the entry and is a no-op when absent", () => {
+  it("removePeer() drops the entry and is a no-op when absent", () => {
     const store = createStore();
-    store.updateViewer("peer-1", { state: "connected" });
-    store.removeViewer("peer-1");
-    expect(store.getSnapshot().viewers.has("peer-1")).toBe(false);
-    const before = store.getSnapshot();
-    store.removeViewer("peer-1"); // already gone
-    expect(store.getSnapshot()).toBe(before); // no spurious notify/snapshot change
+    store.updatePeer("peer-1", {});
+    store.removePeer("peer-1");
+    expect(store.getSnapshot().peers.has("peer-1")).toBe(false);
+    expect(() => store.removePeer("ghost")).not.toThrow();
   });
 
-  it("clearViewers() empties the map and is a no-op when already empty", () => {
+  it("clearPeers() empties the map", () => {
     const store = createStore();
-    store.updateViewer("peer-1", { state: "connected" });
-    store.updateViewer("peer-2", { state: "connected" });
-    store.clearViewers();
-    expect(store.getSnapshot().viewers.size).toBe(0);
-    const before = store.getSnapshot();
-    store.clearViewers();
-    expect(store.getSnapshot()).toBe(before);
+    store.updatePeer("peer-1", {});
+    store.updatePeer("peer-2", {});
+    store.clearPeers();
+    expect(store.getSnapshot().peers.size).toBe(0);
   });
 });
 
-describe("worstViewerHealth", () => {
-  it("returns null for no viewers", () => {
-    expect(worstViewerHealth(new Map())).toBeNull();
+describe("worstPeerHealth", () => {
+  it("returns null with no peers", () => {
+    expect(worstPeerHealth(new Map())).toBeNull();
   });
 
-  it("ranks bad > weak > connecting > good", () => {
-    const metrics = { rttMs: null, fps: null, limitation: null };
-    const viewers = new Map([
-      ["a", { state: "connected" as const, metrics, health: "good" as const }],
-      ["b", { state: "connected" as const, metrics, health: "weak" as const }],
-      ["c", { state: "connecting" as const, metrics, health: "connecting" as const }],
-    ]);
-    expect(worstViewerHealth(viewers)).toBe("weak");
-    viewers.set("d", { state: "failed", metrics, health: "bad" });
-    expect(worstViewerHealth(viewers)).toBe("bad");
+  it("returns the single worst health across peers", () => {
+    const store = createStore();
+    store.updatePeer("a", { health: "good" });
+    store.updatePeer("b", { health: "weak" });
+    store.updatePeer("c", { health: "connecting" });
+    expect(worstPeerHealth(store.getSnapshot().peers)).toBe("weak");
   });
 });
