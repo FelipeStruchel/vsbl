@@ -64,6 +64,19 @@ export function renderRoomShell(root: HTMLElement, slug: string, cb: RoomCallbac
   root.querySelector<HTMLButtonElement>("#enter")!.onclick = () => {
     cb.onEnter(root.querySelector<HTMLInputElement>("#username-input")!.value);
   };
+
+  // Best-effort: if vsbl is installed and registered as the vsbl:// handler,
+  // this either silently opens it or prompts the OS/browser to confirm --
+  // never a hard failure either way, so it's safe to always attempt.
+  // A visible button is the reliable fallback (automatic redirects behave
+  // inconsistently across browsers), not a last resort.
+  const deepLink = `vsbl://room/${slug}`;
+  window.location.href = deepLink;
+  const openInAppBtn = document.createElement("button");
+  openInAppBtn.id = "open-in-app-btn";
+  openInAppBtn.textContent = "Abrir no app";
+  openInAppBtn.onclick = () => { window.location.href = deepLink; };
+  root.querySelector("header")!.appendChild(openInAppBtn);
 }
 
 /** Shown to host and viewers alike -- "how many people are watching right

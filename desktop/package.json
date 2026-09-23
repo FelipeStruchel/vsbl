@@ -67,6 +67,12 @@
         }
       ]
     },
+    "protocols": [
+      {
+        "name": "vsbl Room Link",
+        "schemes": ["vsbl"]
+      }
+    ],
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
