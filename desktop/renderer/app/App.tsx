@@ -26,7 +26,7 @@ export function App({
   }, [session]);
 
   const handleSetupSubmit = useCallback(
-    async (password?: string) => {
+    async (password?: string, joinSlug?: string) => {
       const snapshot = store.getSnapshot();
       if (!snapshot.selectedSourceId) return;
 
@@ -55,9 +55,16 @@ export function App({
       store.patch({ phase: "starting", error: null });
       if (!hadRoomBefore) {
         try {
-          await session.connect(password);
+          if (joinSlug) {
+            await session.joinRoom(joinSlug, password);
+          } else {
+            await session.connect(password);
+          }
         } catch {
-          store.patch({ phase: "setup", error: "Não foi possível abrir a sala." });
+          store.patch({
+            phase: "setup",
+            error: joinSlug ? "Não foi possível entrar nessa sala." : "Não foi possível abrir a sala.",
+          });
           return;
         }
       }
@@ -136,7 +143,7 @@ export function App({
     return (
       <SetupView
         store={store}
-        onGoLive={(p) => void handleSetupSubmit(p)}
+        onGoLive={(p, joinSlug) => void handleSetupSubmit(p, joinSlug)}
         onCancel={() => void handleCancelSwitch()}
         submitLabel="Confirmar"
       />
@@ -153,5 +160,5 @@ export function App({
       />
     );
   }
-  return <SetupView store={store} onGoLive={(p) => void handleSetupSubmit(p)} />;
+  return <SetupView store={store} onGoLive={(p, joinSlug) => void handleSetupSubmit(p, joinSlug)} />;
 }

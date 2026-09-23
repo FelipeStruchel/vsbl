@@ -56,4 +56,50 @@ describe("SetupView", () => {
     fireEvent.click(screen.getByText("Cancelar"));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
+
+  it("shows entry-mode tabs by default, but not when reused for 'trocar tela' (onCancel set)", () => {
+    const store = createStore();
+    const { rerender } = render(<SetupView store={store} onGoLive={() => {}} />);
+    expect(screen.getByText("Entrar com um link")).toBeInTheDocument();
+
+    rerender(<SetupView store={store} onGoLive={() => {}} onCancel={() => {}} submitLabel="Confirmar" />);
+    expect(screen.queryByText("Entrar com um link")).not.toBeInTheDocument();
+  });
+
+  it("extracts the slug from a pasted room URL and calls onGoLive with it", async () => {
+    const store = createStore();
+    const onGoLive = vi.fn();
+    render(<SetupView store={store} onGoLive={onGoLive} />);
+    fireEvent.click(screen.getByText("Entrar com um link"));
+
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    fireEvent.change(screen.getByLabelText(/link ou código/i), {
+      target: { value: "https://vmi3248034.contaboserver.net/room/abcdefghijkl" },
+    });
+    fireEvent.click(screen.getByText("Ir ao vivo"));
+    expect(onGoLive).toHaveBeenCalledWith(undefined, "abcdefghijkl");
+  });
+
+  it("treats a bare pasted slug (no URL) the same as a full link", async () => {
+    const store = createStore();
+    const onGoLive = vi.fn();
+    render(<SetupView store={store} onGoLive={onGoLive} />);
+    fireEvent.click(screen.getByText("Entrar com um link"));
+
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
+    fireEvent.click(screen.getByText("Ir ao vivo"));
+    expect(onGoLive).toHaveBeenCalledWith(undefined, "abcdefghijkl");
+  });
+
+  it("disables 'Ir ao vivo' in join mode until a link/slug is entered, even with a source selected", async () => {
+    const store = createStore();
+    render(<SetupView store={store} onGoLive={() => {}} />);
+    fireEvent.click(screen.getByText("Entrar com um link"));
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    expect(screen.getByText("Ir ao vivo")).toBeDisabled();
+  });
 });

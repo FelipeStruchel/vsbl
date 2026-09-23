@@ -4,7 +4,23 @@ import { useAppState } from "../state/useAppState.js";
 import { RoomChip } from "./RoomChip.js";
 import { SourcePicker } from "./SourcePicker.js";
 import { QUALITY_PRESETS, DEFAULT_QUALITY_ID, FPS_OPTIONS, DEFAULT_FPS } from "../../../web/src/quality.js";
+import { parseRoom } from "../../../web/src/ice.js";
 import type { Store } from "../state/store.js";
+
+/** Accepts either a full room URL (any origin -- pasted links may point at
+ * a different deployment during testing) or a bare slug. Falls back to the
+ * trimmed input verbatim when it's neither a parseable room URL nor empty,
+ * letting the server's own slug validation (signaling/src/app.ts) be the
+ * single source of truth for what's actually a valid slug. */
+function parseRoomInput(input: string): string {
+  const trimmed = input.trim();
+  try {
+    const url = new URL(trimmed);
+    return parseRoom(url.pathname) ?? trimmed;
+  } catch {
+    return trimmed;
+  }
+}
 
 export function SetupView({
   store,
@@ -13,13 +29,19 @@ export function SetupView({
   submitLabel = "Ir ao vivo",
 }: {
   store: Store;
-  onGoLive: (password?: string) => void;
+  onGoLive: (password?: string, joinSlug?: string) => void;
   onCancel?: () => void;
   submitLabel?: string;
 }): JSX.Element {
   const state = useAppState(store);
   const [password, setPassword] = useState("");
   const [commsApps, setCommsApps] = useState<CommsApp[]>([]);
+  // "Entrar com um link" only makes sense for the very first setup screen --
+  // reusing SetupView for "trocar tela" (onCancel set) is about picking a
+  // new source in the SAME room already joined, not a chance to join a
+  // different one (spec 2 §6.5).
+  const [entryMode, setEntryMode] = useState<"create" | "join">("create");
+  const [joinInput, setJoinInput] = useState("");
 
   useEffect(() => {
     void window.vsblDesktop.listCommsApps().then(setCommsApps);
@@ -29,6 +51,17 @@ export function SetupView({
   // password was already fixed at creation, so the field is locked once a
   // slug/URL already exists from a previous "Ir ao vivo" in this run.
   const roomAlreadyOpen = state.url !== null;
+  const isJoinMode = !onCancel && entryMode === "join";
+
+  const handleSubmit = (): void => {
+    if (isJoinMode) {
+      const slug = parseRoomInput(joinInput);
+      if (!slug) return;
+      onGoLive(password || undefined, slug);
+      return;
+    }
+    onGoLive(roomAlreadyOpen ? undefined : password || undefined);
+  };
 
   return (
     <div className="setup-view">
@@ -36,20 +69,57 @@ export function SetupView({
         <SourcePicker store={store} />
       </section>
       <aside className="setup-view__panel">
-        <div className="setup-view__room">
-          <RoomChip roomName={state.roomName} url={state.url} onCopy={() => window.vsblDesktop.copyToClipboard(state.url ?? "")} />
-          <label className="setup-view__password">
-            senha (opcional)
+        {!onCancel && (
+          <div className="setup-view__mode-tabs" role="tablist">
+            <button
+              type="button"
+              id="entry-mode-create"
+              role="tab"
+              aria-selected={entryMode === "create"}
+              onClick={() => setEntryMode("create")}
+            >
+              Criar sala
+            </button>
+            <button
+              type="button"
+              id="entry-mode-join"
+              role="tab"
+              aria-selected={entryMode === "join"}
+              onClick={() => setEntryMode("join")}
+            >
+              Entrar com um link
+            </button>
+          </div>
+        )}
+
+        {isJoinMode ? (
+          <label className="setup-view__field">
+            Link ou código da sala
             <input
-              id="room-password"
-              type="password"
-              value={roomAlreadyOpen ? "" : password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={roomAlreadyOpen}
-              placeholder={roomAlreadyOpen ? "definida na criação da sala" : ""}
+              id="join-link-input"
+              type="text"
+              value={joinInput}
+              onChange={(e) => setJoinInput(e.target.value)}
+              placeholder="https://.../room/abcdefghijkl"
             />
           </label>
-        </div>
+        ) : (
+          <div className="setup-view__room">
+            <RoomChip roomName={state.roomName} url={state.url} onCopy={() => window.vsblDesktop.copyToClipboard(state.url ?? "")} />
+          </div>
+        )}
+
+        <label className="setup-view__password">
+          senha {isJoinMode ? "(se a sala pedir)" : "(opcional)"}
+          <input
+            id="room-password"
+            type="password"
+            value={!isJoinMode && roomAlreadyOpen ? "" : password}
+            onChange={(e) => setPassword(e.target.value)}
+            disabled={!isJoinMode && roomAlreadyOpen}
+            placeholder={!isJoinMode && roomAlreadyOpen ? "definida na criação da sala" : ""}
+          />
+        </label>
 
         <label className="setup-view__field">
           Excluir o áudio deste app do compartilhamento
@@ -102,8 +172,8 @@ export function SetupView({
             type="button"
             id="go-live-btn"
             className="setup-view__go-live"
-            disabled={!state.selectedSourceId || state.phase === "starting"}
-            onClick={() => onGoLive(roomAlreadyOpen ? undefined : password || undefined)}
+            disabled={!state.selectedSourceId || state.phase === "starting" || (isJoinMode && !joinInput.trim())}
+            onClick={handleSubmit}
           >
             {submitLabel}
           </button>

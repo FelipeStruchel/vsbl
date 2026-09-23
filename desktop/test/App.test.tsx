@@ -174,4 +174,21 @@ describe("App", () => {
       }),
     );
   });
+
+  it("joins an existing room by link instead of creating a new one, in join mode", async () => {
+    const store = createStore();
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+
+    fireEvent.click(screen.getByText("Entrar com um link"));
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
+    fireEvent.click(screen.getByText("Ir ao vivo"));
+
+    await waitFor(() => expect(store.getSnapshot().phase).toBe("live"));
+    expect(session.joinRoom).toHaveBeenCalledWith("abcdefghijkl", undefined);
+    expect(session.connect).not.toHaveBeenCalled();
+  });
 });
