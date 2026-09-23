@@ -42,7 +42,14 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
 
 ## Em andamento
 
-(nada no momento)
+- **Spec 3 — App desktop como participante completo** (design escrito 2026-09-23, aguardando
+  sua revisão). Absorve o "multi-apresentador permanente" abaixo: qualquer peer conectado
+  liga/desliga sua própria transmissão a qualquer momento (sem papel fixo de host), o
+  desktop ganha um grid (modo expandido) pra ver todo mundo compartilhando, o modo compacto
+  vira uma opção deliberadamente mínima (nunca mostra os outros). Inclui username por sessão
+  e deep link (`vsbl://`) pra abrir o app direto de um link de sala. `web/` só ganha o
+  protocolo pronto — botão de compartilhar visível fica pro restyle.
+  `docs/superpowers/specs/2026-09-23-desktop-full-participant-design.md`.
 
 ## Investigação aberta (não é spec, é bug)
 
@@ -57,25 +64,17 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
   dúvida "o host realmente continuou host?" da equação), e testar `ipconfig /flushdns`
   pra confirmar ou descartar a hipótese de DNS.
 
-## Depois da spec 2
+## Depois da spec 3
 
-- **Multi-apresentador — versão permanente/efêmea** (spec própria, ainda sem brainstorm) —
-  hoje a spec 2 já entrega uma versão mínima (entrar numa sala existente pelo link vira
-  apresentador também, seção 6.5 do spec) — o que falta é a versão "tipo Discord" de
-  verdade: alguém que já está na sala como espectador virar apresentador na hora, sem
-  precisar reentrar com um link nenhum. No `web/` isso é relativamente barato (reaproveita
-  quase todo o código de host já existente, só precisa de um sinal `become-presenter` e o
-  botão de compartilhar ficar visível pra qualquer um). No desktop, só faz sentido depois
-  do app ganhar modo de espectador (ver "Norte" abaixo) — sem isso, não existe "de onde"
-  virar apresentador. Questões que ainda ficam em aberto quando chegar lá: como a UI mostra
-  várias streams ao mesmo tempo (grid? uma de cada vez?); impacto no relay de TURN/banda da
-  VPS com N streams simultâneas.
-
-## Norte (visão de longo prazo, sem spec ainda)
-
-- **App desktop também funciona como viewer** — centraliza toda a experiência vsbl num app
-  só (hoje: desktop compartilha, navegador assiste). Objetivo declarado: "tipo o Discord" —
-  um app único pra tudo, não um app de host + um site de viewer.
+- **Restyle completo do `web/`** — decidido explicitamente pra vir depois da spec 3, não
+  antes: a spec 3 é quem define a base de UI/identidade final (a linguagem visual do
+  desktop, já mais atual, dita o restyle — não o contrário). Quando vier, herda a estrutura
+  de sala/participantes/username já estabelecida na spec 3, incluindo o botão de
+  compartilhar no navegador (protocolo já pronto desde a spec 3, só falta a UI).
+- **Expulsar alguém da sala** — a spec 3 já prepara o terreno (`rooms.owner_session_id`),
+  mas a ação em si fica de fora por enquanto.
+- **Deep link em outras plataformas** — spec 3 cobre só Windows (única plataforma do app
+  hoje).
 
 ## Estacionado (sem prazo)
 
