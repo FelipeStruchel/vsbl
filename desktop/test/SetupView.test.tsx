@@ -15,91 +15,83 @@ beforeEach(() => {
   };
 });
 
-describe("SetupView", () => {
-  it("disables 'Ir ao vivo' until a source is selected, then enables it", async () => {
+describe("SetupView -- entry mode", () => {
+  it("shows the room panel and username field, with 'Entrar na sala' always enabled", () => {
     const store = createStore();
-    render(<SetupView store={store} onGoLive={() => {}} />);
-    expect(screen.getByText("Ir ao vivo")).toBeDisabled();
+    render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} />);
+    expect(screen.getByText("Entrar na sala")).not.toBeDisabled();
+    expect(screen.getByLabelText(/seu nome/i)).toBeInTheDocument();
+  });
 
+  it("calls onSubmitEntry with the username and no joinSlug when creating a room", () => {
+    const store = createStore();
+    const onSubmitEntry = vi.fn();
+    render(<SetupView store={store} mode="entry" onSubmitEntry={onSubmitEntry} />);
+    fireEvent.change(screen.getByLabelText(/seu nome/i), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByText("Entrar na sala"));
+    expect(onSubmitEntry).toHaveBeenCalledWith("Ana", undefined, undefined);
+  });
+
+  it("extracts the slug when entering by link", () => {
+    const store = createStore();
+    const onSubmitEntry = vi.fn();
+    render(<SetupView store={store} mode="entry" onSubmitEntry={onSubmitEntry} />);
+    fireEvent.click(screen.getByText("Entrar com um link"));
+    fireEvent.change(screen.getByLabelText(/link ou código/i), {
+      target: { value: "https://vmi3248034.contaboserver.net/room/abcdefghijkl" },
+    });
+    fireEvent.click(screen.getByText("Entrar na sala"));
+    expect(onSubmitEntry).toHaveBeenCalledWith("", "abcdefghijkl", undefined);
+  });
+
+  it("disables submit in join mode until a link/slug is entered", () => {
+    const store = createStore();
+    render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} />);
+    fireEvent.click(screen.getByText("Entrar com um link"));
+    expect(screen.getByText("Entrar na sala")).toBeDisabled();
+  });
+
+  it("does not show the source picker in entry mode", () => {
+    const store = createStore();
+    render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} />);
+    expect(screen.queryByText("Tela inteira")).not.toBeInTheDocument();
+  });
+});
+
+describe("SetupView -- pick-source mode", () => {
+  it("shows the source picker and disables submit until a source is selected", async () => {
+    const store = createStore();
+    render(<SetupView store={store} mode="pick-source" onSubmitSource={() => {}} submitLabel="Compartilhar" />);
+    expect(screen.getByText("Compartilhar")).toBeDisabled();
     await waitFor(() => screen.getByText("Tela inteira"));
     fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    expect(screen.getByText("Ir ao vivo")).not.toBeDisabled();
+    expect(screen.getByText("Compartilhar")).not.toBeDisabled();
   });
 
-  it("calls onGoLive with the entered password when clicked", async () => {
+  it("does not show the room panel or username field in pick-source mode", () => {
     const store = createStore();
-    const onGoLive = vi.fn();
-    render(<SetupView store={store} onGoLive={onGoLive} />);
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.change(screen.getByLabelText(/senha/), { target: { value: "hunter2" } });
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-    expect(onGoLive).toHaveBeenCalledWith("hunter2");
+    render(<SetupView store={store} mode="pick-source" onSubmitSource={() => {}} submitLabel="Compartilhar" />);
+    expect(screen.queryByLabelText(/seu nome/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Entrar com um link")).not.toBeInTheDocument();
   });
 
-  it("locks the password field once a room is already open", () => {
+  it("shows a Cancelar button when onCancel is given, and calls it", () => {
     const store = createStore();
-    store.patch({ url: "https://example.test/room/abc", roomName: "menta-pipoca" });
-    render(<SetupView store={store} onGoLive={() => {}} />);
-    expect(screen.getByPlaceholderText("definida na criação da sala")).toBeDisabled();
-    expect(screen.getByText("sala menta-pipoca")).toBeInTheDocument();
-  });
-
-  it("shows no Cancelar button by default, but shows one (with a custom submit label) when onCancel is given", () => {
-    const store = createStore();
-    const { rerender } = render(<SetupView store={store} onGoLive={() => {}} />);
-    expect(screen.queryByText("Cancelar")).not.toBeInTheDocument();
-
     const onCancel = vi.fn();
-    rerender(<SetupView store={store} onGoLive={() => {}} onCancel={onCancel} submitLabel="Confirmar" />);
-    expect(screen.getByText("Confirmar")).toBeInTheDocument();
+    render(
+      <SetupView store={store} mode="pick-source" onSubmitSource={() => {}} onCancel={onCancel} submitLabel="Confirmar" />,
+    );
     fireEvent.click(screen.getByText("Cancelar"));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
-  it("shows entry-mode tabs by default, but not when reused for 'trocar tela' (onCancel set)", () => {
+  it("calls onSubmitSource (no arguments) when a source is selected and submit is clicked", async () => {
     const store = createStore();
-    const { rerender } = render(<SetupView store={store} onGoLive={() => {}} />);
-    expect(screen.getByText("Entrar com um link")).toBeInTheDocument();
-
-    rerender(<SetupView store={store} onGoLive={() => {}} onCancel={() => {}} submitLabel="Confirmar" />);
-    expect(screen.queryByText("Entrar com um link")).not.toBeInTheDocument();
-  });
-
-  it("extracts the slug from a pasted room URL and calls onGoLive with it", async () => {
-    const store = createStore();
-    const onGoLive = vi.fn();
-    render(<SetupView store={store} onGoLive={onGoLive} />);
-    fireEvent.click(screen.getByText("Entrar com um link"));
-
+    const onSubmitSource = vi.fn();
+    render(<SetupView store={store} mode="pick-source" onSubmitSource={onSubmitSource} submitLabel="Compartilhar" />);
     await waitFor(() => screen.getByText("Tela inteira"));
     fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.change(screen.getByLabelText(/link ou código/i), {
-      target: { value: "https://vmi3248034.contaboserver.net/room/abcdefghijkl" },
-    });
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-    expect(onGoLive).toHaveBeenCalledWith(undefined, "abcdefghijkl");
-  });
-
-  it("treats a bare pasted slug (no URL) the same as a full link", async () => {
-    const store = createStore();
-    const onGoLive = vi.fn();
-    render(<SetupView store={store} onGoLive={onGoLive} />);
-    fireEvent.click(screen.getByText("Entrar com um link"));
-
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-    expect(onGoLive).toHaveBeenCalledWith(undefined, "abcdefghijkl");
-  });
-
-  it("disables 'Ir ao vivo' in join mode until a link/slug is entered, even with a source selected", async () => {
-    const store = createStore();
-    render(<SetupView store={store} onGoLive={() => {}} />);
-    fireEvent.click(screen.getByText("Entrar com um link"));
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    expect(screen.getByText("Ir ao vivo")).toBeDisabled();
+    fireEvent.click(screen.getByText("Compartilhar"));
+    expect(onSubmitSource).toHaveBeenCalledTimes(1);
   });
 });

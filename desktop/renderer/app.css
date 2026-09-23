@@ -63,6 +63,10 @@ input:focus, select:focus, button:focus-visible {
   border-left: 1px solid var(--line);
   overflow-y: auto;
 }
+.setup-view--entry .setup-view__panel {
+  width: 100%;
+  border-left: none;
+}
 .setup-view__room {
   display: flex;
   flex-direction: column;

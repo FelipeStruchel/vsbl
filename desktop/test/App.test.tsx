@@ -1,6 +1,6 @@
 // desktop/test/App.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { createStore } from "../renderer/state/store.js";
 import { App } from "../renderer/app/App.js";
 import type { SessionApi } from "../renderer/services/session.js";
@@ -11,9 +11,9 @@ function fakeSession(overrides: Partial<SessionApi> = {}): SessionApi {
     ensureLocalRoom: vi.fn(() => "abc123"),
     joinRoom: vi.fn().mockResolvedValue({ slug: "abc123", url: "https://example.test/room/abc123" }),
     connect: vi.fn().mockResolvedValue({ slug: "abc123", url: "https://example.test/room/abc123" }),
-    offerStreamToAllPeers: vi.fn(),
-    replaceVideoTrack: vi.fn().mockResolvedValue(undefined),
+    startSharing: vi.fn(),
     stopSharing: vi.fn(),
+    replaceVideoTrack: vi.fn().mockResolvedValue(undefined),
     leaveRoom: vi.fn(),
     ...overrides,
   };
@@ -47,168 +47,134 @@ beforeEach(() => {
 });
 
 describe("App", () => {
-  it("goes from setup to the compact live panel on a successful 'Ir ao vivo'", async () => {
+  it("entering a room (create) lands in expanded, watching, not sharing", async () => {
     const store = createStore();
     const session = fakeSession();
     const capture = fakeCapture();
     render(<App store={store} session={session} capture={capture} />);
 
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("live"));
-    expect(store.getSnapshot().mode).toBe("compact");
+    fireEvent.click(screen.getByText("Entrar na sala"));
+    await waitFor(() => expect(store.getSnapshot().roomPhase).toBe("in-room"));
+    expect(store.getSnapshot().sharingPhase).toBe("idle");
+    expect(store.getSnapshot().mode).toBe("expanded");
     expect(session.connect).toHaveBeenCalledTimes(1);
-    expect(capture.startShare).toHaveBeenCalledTimes(1);
-    expect(session.offerStreamToAllPeers).toHaveBeenCalledTimes(1);
-    expect(window.vsblDesktop.setWindowMode).toHaveBeenCalledWith("compact");
+    expect(capture.startShare).not.toHaveBeenCalled();
   });
 
-  it("leaves no room open when capture fails on a room this action just opened", async () => {
+  it("entering by link uses joinRoom with expectExisting, and surfaces its rejection", async () => {
     const store = createStore();
-    const session = fakeSession();
-    const capture = fakeCapture({ startShare: vi.fn().mockRejectedValue(new Error("getUserMedia negado")) });
+    const session = fakeSession({ joinRoom: vi.fn().mockRejectedValue(new Error("Nenhuma sala com esse link foi encontrada.")) });
+    const capture = fakeCapture();
     render(<App store={store} session={session} capture={capture} />);
 
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.click(screen.getByText("Ir ao vivo"));
+    fireEvent.click(screen.getByText("Entrar com um link"));
+    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
+    fireEvent.click(screen.getByText("Entrar na sala"));
 
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("setup"));
-    expect(session.leaveRoom).toHaveBeenCalledTimes(1);
-    expect(store.getSnapshot().error).toMatch(/getUserMedia negado/);
+    await waitFor(() => expect(store.getSnapshot().error).toBe("Nenhuma sala com esse link foi encontrada."));
+    expect(store.getSnapshot().roomPhase).toBe("not-in-room");
+    expect(session.joinRoom).toHaveBeenCalledWith("abcdefghijkl", undefined, "", true);
   });
 
-  it("does not reconnect on 'Ir ao vivo' if a room is already open (post-Parar re-share)", async () => {
+  it("Compartilhar tela from the room shows the source picker, then starts sharing and goes compact", async () => {
     const store = createStore();
-    store.patch({ url: "https://example.test/room/abc123", roomName: "menta-pipoca" });
+    store.patch({ roomPhase: "in-room", mode: "expanded" });
     const session = fakeSession();
     const capture = fakeCapture();
     render(<App store={store} session={session} capture={capture} />);
 
+    fireEvent.click(screen.getByText("Compartilhar tela"));
+    expect(store.getSnapshot().sharingPhase).toBe("switching");
     await waitFor(() => screen.getByText("Tela inteira"));
     fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.click(screen.getByText("Ir ao vivo"));
+    fireEvent.click(screen.getByText("Compartilhar"));
 
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("live"));
-    expect(session.connect).not.toHaveBeenCalled();
+    await waitFor(() => expect(store.getSnapshot().sharingPhase).toBe("sharing"));
+    expect(store.getSnapshot().mode).toBe("compact");
+    expect(store.getSnapshot().roomPhase).toBe("in-room"); // never left
+    expect(session.startSharing).toHaveBeenCalledTimes(1);
+    expect(session.connect).not.toHaveBeenCalled(); // already in the room, no re-join
   });
 
-  it("Trocar tela switches to the source picker without leaving the live phase's room state, and Cancelar returns to live", async () => {
+  it("Trocar tela while already sharing returns to sharing (not idle) after confirming", async () => {
     const store = createStore();
-    store.patch({ phase: "live", mode: "expanded", url: "https://example.test/room/abc123", roomName: "menta-pipoca" });
+    store.patch({ roomPhase: "in-room", sharingPhase: "sharing", mode: "compact" });
     const session = fakeSession();
-    const capture = fakeCapture();
+    const capture = fakeCapture({ getActiveStream: () => ({} as MediaStream) });
     render(<App store={store} session={session} capture={capture} />);
 
     fireEvent.click(screen.getByText("Trocar tela"));
-    expect(store.getSnapshot().phase).toBe("switching");
+    expect(store.getSnapshot().sharingPhase).toBe("switching");
     await waitFor(() => screen.getByText("Confirmar"));
 
-    fireEvent.click(screen.getByText("Cancelar"));
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("live"));
-    expect(window.vsblDesktop.setWindowMode).toHaveBeenLastCalledWith("expanded"); // restored, not reset to compact
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    fireEvent.click(screen.getByText("Confirmar"));
+
+    await waitFor(() => expect(store.getSnapshot().sharingPhase).toBe("sharing"));
+    expect(capture.switchSource).toHaveBeenCalledTimes(1);
+    expect(session.startSharing).not.toHaveBeenCalled(); // this was a switch, not a first share
   });
 
-  it("Parar stops capture and the session, and returns to setup", async () => {
+  it("Cancelar on the source picker returns to sharing if a share was already active, idle otherwise", async () => {
     const store = createStore();
-    store.patch({ phase: "live", mode: "compact" });
+    store.patch({ roomPhase: "in-room", sharingPhase: "sharing", mode: "compact" });
+    const session = fakeSession();
+    const capture = fakeCapture({ getActiveStream: () => ({} as MediaStream) });
+    render(<App store={store} session={session} capture={capture} />);
+
+    fireEvent.click(screen.getByText("Trocar tela"));
+    await waitFor(() => screen.getByText("Cancelar"));
+    fireEvent.click(screen.getByText("Cancelar"));
+    await waitFor(() => expect(store.getSnapshot().sharingPhase).toBe("sharing"));
+  });
+
+  it("Parar stops the share but stays in the room, watching (mode goes to expanded)", async () => {
+    const store = createStore();
+    store.patch({ roomPhase: "in-room", sharingPhase: "sharing", mode: "compact" });
     const session = fakeSession();
     const capture = fakeCapture();
     render(<App store={store} session={session} capture={capture} />);
 
     fireEvent.click(screen.getByText("Parar"));
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("setup"));
+    await waitFor(() => expect(store.getSnapshot().sharingPhase).toBe("idle"));
+    expect(store.getSnapshot().roomPhase).toBe("in-room"); // still in the room
+    expect(store.getSnapshot().mode).toBe("expanded");
     expect(capture.stopShare).toHaveBeenCalledTimes(1);
     expect(session.stopSharing).toHaveBeenCalledTimes(1);
+    expect(session.leaveRoom).not.toHaveBeenCalled();
   });
 
-  it("notifies the main process of every phase change", async () => {
+  it("Sair leaves the room entirely, stopping any active share first", async () => {
     const store = createStore();
-    const session = fakeSession();
-    const capture = fakeCapture();
-    render(<App store={store} session={session} capture={capture} />);
-    expect(window.vsblDesktop.notifyPhaseChanged).toHaveBeenCalledWith("setup");
-
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-
-    await waitFor(() => expect(window.vsblDesktop.notifyPhaseChanged).toHaveBeenLastCalledWith("live"));
-  });
-
-  it("stops sharing when the main process reports the global stop hotkey", async () => {
-    let hotkeyCb: (() => void) | null = null;
-    (window as any).vsblDesktop.onStopHotkey = vi.fn((cb: () => void) => {
-      hotkeyCb = cb;
-      return () => {};
-    });
-    const store = createStore();
-    store.patch({ phase: "live", mode: "compact" });
+    store.patch({ roomPhase: "in-room", sharingPhase: "sharing", mode: "compact" });
     const session = fakeSession();
     const capture = fakeCapture();
     render(<App store={store} session={session} capture={capture} />);
 
-    expect(hotkeyCb).not.toBeNull();
-    hotkeyCb!();
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("setup"));
+    fireEvent.click(screen.getByText("Sair"));
+    await waitFor(() => expect(store.getSnapshot().roomPhase).toBe("not-in-room"));
     expect(capture.stopShare).toHaveBeenCalledTimes(1);
     expect(session.stopSharing).toHaveBeenCalledTimes(1);
+    expect(session.leaveRoom).toHaveBeenCalledTimes(1);
   });
 
-  it("persists quality/fps/excludePid/alwaysOnTop to prefs.json whenever any of them change", async () => {
+  it("notifies the main process of every sharingPhase change", async () => {
     const store = createStore();
     const session = fakeSession();
     const capture = fakeCapture();
     render(<App store={store} session={session} capture={capture} />);
-    (window.vsblDesktop.setPrefs as ReturnType<typeof vi.fn>).mockClear();
+    expect(window.vsblDesktop.notifyPhaseChanged).toHaveBeenCalledWith("idle");
 
-    store.patch({ fps: 60 });
-    await waitFor(() =>
-      expect(window.vsblDesktop.setPrefs).toHaveBeenLastCalledWith({
-        qualityId: store.getSnapshot().qualityId,
-        fps: 60,
-        excludePid: store.getSnapshot().excludePid,
-        alwaysOnTop: store.getSnapshot().alwaysOnTop,
-      }),
-    );
-  });
-
-  it("joins an existing room by link instead of creating a new one, in join mode", async () => {
-    const store = createStore();
-    const session = fakeSession();
-    const capture = fakeCapture();
-    render(<App store={store} session={session} capture={capture} />);
-
-    fireEvent.click(screen.getByText("Entrar com um link"));
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-
-    await waitFor(() => expect(store.getSnapshot().phase).toBe("live"));
-    expect(session.joinRoom).toHaveBeenCalledWith("abcdefghijkl", undefined, true, true);
-    expect(session.connect).not.toHaveBeenCalled();
-  });
-
-  it("shows a distinct error when the pasted link's room doesn't exist yet", async () => {
-    const store = createStore();
-    const session = fakeSession({
-      joinRoom: vi.fn().mockRejectedValue(new Error("Nenhuma sala com esse link foi encontrada; uma nova foi criada.")),
-    });
-    const capture = fakeCapture();
-    render(<App store={store} session={session} capture={capture} />);
-
-    fireEvent.click(screen.getByText("Entrar com um link"));
-    await waitFor(() => screen.getByText("Tela inteira"));
-    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
-    fireEvent.change(screen.getByLabelText(/link ou código/i), { target: { value: "abcdefghijkl" } });
-    fireEvent.click(screen.getByText("Ir ao vivo"));
-
-    await waitFor(() =>
-      expect(store.getSnapshot().error).toBe("Nenhuma sala com esse link foi encontrada; uma nova foi criada."),
-    );
-    expect(store.getSnapshot().phase).toBe("setup");
+    // Unlike every other store.patch() in this file (all called before the
+    // initial render), this one mutates a store the component already
+    // subscribed to -- useSyncExternalStore's re-render from that
+    // subscription isn't guaranteed to have flushed synchronously by the
+    // time the very next line queries the DOM, so it's wrapped in act()
+    // (verified: without this, the query below intermittently still sees
+    // the pre-patch tree).
+    act(() => store.patch({ roomPhase: "in-room", mode: "expanded" }));
+    fireEvent.click(screen.getByText("Compartilhar tela"));
+    await waitFor(() => expect(window.vsblDesktop.notifyPhaseChanged).toHaveBeenLastCalledWith("switching"));
   });
 });

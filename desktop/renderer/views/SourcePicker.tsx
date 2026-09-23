@@ -11,10 +11,18 @@ export function SourcePicker({ store }: { store: Store }): JSX.Element {
   const [tab, setTab] = useState<Tab>("screen");
 
   useEffect(() => {
-    // Skips the (moderately expensive, thumbnail-generating) refetch once
-    // sharing starts -- spec §4.3, same behavior renderer.js's refresh()
-    // already had.
-    if (state.phase !== "setup") return;
+    // Task 8 note: the old guard here (`if (state.phase !== "setup") return;`,
+    // translated to `if (state.sharingPhase !== "switching") return;`) is
+    // dead code under the new App.tsx -- SourcePicker is only ever mounted
+    // from SetupView's "pick-source" mode, which App.tsx renders only while
+    // `sharingPhase === "switching"`; the moment that stops being true, the
+    // parent stops rendering this subtree at all, and this effect's own
+    // cleanup (below) runs via unmount instead of via a guard re-check. A
+    // sharingPhase-based guard inside the effect body only breaks isolated
+    // renders (e.g. SetupView.test.tsx mounting `mode="pick-source"`
+    // directly against a fresh store, whose sharingPhase defaults to
+    // "idle") without ever doing anything in production, so it's dropped
+    // rather than translated.
     let cancelled = false;
     async function refresh(): Promise<void> {
       const sources = await window.vsblDesktop.listSources();
@@ -29,7 +37,7 @@ export function SourcePicker({ store }: { store: Store }): JSX.Element {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [state.phase, store]);
+  }, [store]);
 
   const filtered = state.sources.filter((s) => s.id.startsWith(`${tab}:`));
 

@@ -19,101 +19,102 @@ export function App({
   const state = useAppState(store);
   const switchInFlightRef = useRef(false);
 
-  // Spec §4.3: the room name/color show in the setup view before "Ir ao
-  // vivo" is ever clicked -- generated once, locally, with no connection.
   useEffect(() => {
     session.ensureLocalRoom();
   }, [session]);
 
-  const handleSetupSubmit = useCallback(
-    async (password?: string, joinSlug?: string) => {
-      const snapshot = store.getSnapshot();
-      if (!snapshot.selectedSourceId) return;
-
-      if (snapshot.phase === "switching") {
-        if (switchInFlightRef.current) return;
-        switchInFlightRef.current = true;
-        try {
-          await capture.switchSource(
-            { sourceId: snapshot.selectedSourceId, qualityId: snapshot.qualityId, fps: snapshot.fps },
-            session.replaceVideoTrack,
-          );
-        } catch (err) {
-          store.patch({ error: `Falha ao trocar de fonte: ${(err as Error).message}` });
-        } finally {
-          switchInFlightRef.current = false;
-        }
-        await window.vsblDesktop.setWindowMode(store.getSnapshot().mode);
-        store.patch({ phase: "live" });
-        return;
-      }
-
-      // Spec §4.4: "Ir ao vivo" is one transaction -- a room-open failure
-      // never starts capture, and a capture failure never leaves a room
-      // open that this action itself created.
-      const hadRoomBefore = snapshot.url !== null;
-      store.patch({ phase: "starting", error: null });
-      if (!hadRoomBefore) {
-        try {
-          if (joinSlug) {
-            await session.joinRoom(joinSlug, password, true, true);
-          } else {
-            await session.connect(password);
-          }
-        } catch (err) {
-          store.patch({
-            phase: "setup",
-            error: joinSlug ? (err as Error).message : "Não foi possível abrir a sala.",
-          });
-          return;
-        }
-      }
+  const handleEnterRoom = useCallback(
+    async (username: string, joinSlug: string | undefined, password: string | undefined) => {
+      store.patch({ roomPhase: "joining", username, error: null });
       try {
-        const s = store.getSnapshot();
-        const stream = await capture.startShare({
-          sourceId: s.selectedSourceId!,
-          excludePid: s.excludePid,
-          qualityId: s.qualityId,
-          fps: s.fps,
-        });
-        session.offerStreamToAllPeers(stream);
-        window.vsblDesktop.reportShareStarted({ hasAudio: stream.getAudioTracks().length > 0 });
-        await window.vsblDesktop.setWindowMode("compact");
-        store.patch({ phase: "live", mode: "compact" });
+        if (joinSlug) {
+          await session.joinRoom(joinSlug, password, username, true);
+        } else {
+          await session.connect(password, username);
+        }
+        store.patch({ roomPhase: "in-room", mode: "expanded" });
       } catch (err) {
-        if (!hadRoomBefore) session.leaveRoom();
-        const message = `Falha ao iniciar o compartilhamento: ${(err as Error).message}`;
-        window.vsblDesktop.reportShareFailed(message);
-        store.patch({ phase: "setup", error: message });
+        store.patch({
+          roomPhase: "not-in-room",
+          error: joinSlug ? (err as Error).message : "Não foi possível abrir a sala.",
+        });
       }
     },
-    [store, session, capture],
+    [store, session],
   );
 
-  const handleTrocarTela = useCallback(async () => {
-    // Window resizes to the setup preset to fit the source grid, but
-    // store.mode (compact/expanded) is deliberately left untouched here --
-    // it's what handleSetupSubmit/handleCancelSwitch restore to below.
-    // The phase flips to "switching" before the (async) window resize is
-    // awaited -- same "patch first, then await the side-effecting IPC call"
-    // ordering handleParar below uses -- so the source picker appears the
-    // instant the button is clicked, instead of waiting on an IPC round-trip.
-    store.patch({ phase: "switching", selectedSourceId: null });
+  const handleSubmitSource = useCallback(async () => {
+    const snapshot = store.getSnapshot();
+    if (!snapshot.selectedSourceId) return;
+    const wasAlreadySharing = capture.getActiveStream() !== null;
+
+    if (wasAlreadySharing) {
+      if (switchInFlightRef.current) return;
+      switchInFlightRef.current = true;
+      try {
+        await capture.switchSource(
+          { sourceId: snapshot.selectedSourceId, qualityId: snapshot.qualityId, fps: snapshot.fps },
+          session.replaceVideoTrack,
+        );
+      } catch (err) {
+        store.patch({ error: `Falha ao trocar de fonte: ${(err as Error).message}` });
+      } finally {
+        switchInFlightRef.current = false;
+      }
+      await window.vsblDesktop.setWindowMode(store.getSnapshot().mode);
+      store.patch({ sharingPhase: "sharing" });
+      return;
+    }
+
+    store.patch({ sharingPhase: "starting", error: null });
+    try {
+      const s = store.getSnapshot();
+      const stream = await capture.startShare({
+        sourceId: s.selectedSourceId!,
+        excludePid: s.excludePid,
+        qualityId: s.qualityId,
+        fps: s.fps,
+      });
+      session.startSharing(stream);
+      window.vsblDesktop.reportShareStarted({ hasAudio: stream.getAudioTracks().length > 0 });
+      await window.vsblDesktop.setWindowMode("compact");
+      store.patch({ sharingPhase: "sharing", mode: "compact" });
+    } catch (err) {
+      const message = `Falha ao iniciar o compartilhamento: ${(err as Error).message}`;
+      window.vsblDesktop.reportShareFailed(message);
+      store.patch({ sharingPhase: "idle", error: message });
+    }
+  }, [store, session, capture]);
+
+  const handleShareOrSwitch = useCallback(async () => {
+    store.patch({ sharingPhase: "switching", selectedSourceId: null });
     await window.vsblDesktop.setWindowMode("setup");
   }, [store]);
 
-  const handleCancelSwitch = useCallback(async () => {
-    if (switchInFlightRef.current) return; // a confirm is already committed -- can't meaningfully cancel mid-flight
+  const handleCancelSource = useCallback(async () => {
+    if (switchInFlightRef.current) return;
+    const wasSharing = capture.getActiveStream() !== null;
     await window.vsblDesktop.setWindowMode(store.getSnapshot().mode);
-    store.patch({ phase: "live" });
-  }, [store]);
+    store.patch({ sharingPhase: wasSharing ? "sharing" : "idle" });
+  }, [store, capture]);
 
   const handleParar = useCallback(async () => {
-    store.patch({ phase: "stopping" });
+    store.patch({ sharingPhase: "stopping" });
     capture.stopShare();
     session.stopSharing();
+    await window.vsblDesktop.setWindowMode("expanded");
+    store.patch({ sharingPhase: "idle", mode: "expanded" });
+  }, [store, session, capture]);
+
+  const handleSair = useCallback(async () => {
+    const sharing = store.getSnapshot().sharingPhase;
+    if (sharing === "sharing" || sharing === "switching") {
+      capture.stopShare();
+      session.stopSharing();
+    }
+    session.leaveRoom();
     await window.vsblDesktop.setWindowMode("setup");
-    store.patch({ phase: "setup", mode: "setup" });
+    store.patch({ roomPhase: "not-in-room", sharingPhase: "idle", mode: "setup" });
   }, [store, session, capture]);
 
   const handleToggleExpand = useCallback(async () => {
@@ -122,11 +123,12 @@ export function App({
     store.patch({ mode: next });
   }, [store]);
 
-  // Spec 2 §6.1/§6.2/§6.3: keep the main process's close-confirm/hotkey
-  // guard and the persisted prefs file in sync with the live store.
+  // Keeps the main process's close-confirm/hotkey guard in sync with
+  // whether a share is actually active -- sharingPhase, not roomPhase
+  // (being in a room without sharing needs no warning on close).
   useEffect(() => {
-    window.vsblDesktop.notifyPhaseChanged(state.phase);
-  }, [state.phase]);
+    window.vsblDesktop.notifyPhaseChanged(state.sharingPhase);
+  }, [state.sharingPhase]);
 
   useEffect(() => window.vsblDesktop.onStopHotkey(() => void handleParar()), [handleParar]);
 
@@ -139,26 +141,28 @@ export function App({
     });
   }, [state.qualityId, state.fps, state.excludePid, state.alwaysOnTop]);
 
-  if (state.phase === "switching") {
+  if (state.roomPhase === "not-in-room" || state.roomPhase === "joining") {
+    return <SetupView store={store} mode="entry" onSubmitEntry={(u, slug, pw) => void handleEnterRoom(u, slug, pw)} />;
+  }
+  if (state.sharingPhase === "switching") {
     return (
       <SetupView
         store={store}
-        onGoLive={(p, joinSlug) => void handleSetupSubmit(p, joinSlug)}
-        onCancel={() => void handleCancelSwitch()}
-        submitLabel="Confirmar"
+        mode="pick-source"
+        onSubmitSource={() => void handleSubmitSource()}
+        onCancel={() => void handleCancelSource()}
+        submitLabel={capture.getActiveStream() ? "Confirmar" : "Compartilhar"}
       />
     );
   }
-  if (state.phase === "live" || state.phase === "stopping") {
-    return (
-      <LivePanel
-        store={store}
-        capture={capture}
-        onTrocarTela={() => void handleTrocarTela()}
-        onParar={() => void handleParar()}
-        onToggleExpand={() => void handleToggleExpand()}
-      />
-    );
-  }
-  return <SetupView store={store} onGoLive={(p, joinSlug) => void handleSetupSubmit(p, joinSlug)} />;
+  return (
+    <LivePanel
+      store={store}
+      capture={capture}
+      onShareOrSwitch={() => void handleShareOrSwitch()}
+      onParar={() => void handleParar()}
+      onSair={() => void handleSair()}
+      onToggleExpand={() => void handleToggleExpand()}
+    />
+  );
 }
