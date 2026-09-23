@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, Menu, clipboard, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, Menu, clipboard, screen, dialog, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -58,6 +58,22 @@ const WINDOW_MODES = {
 let currentWindowMode = 'setup';
 let savedSetupBounds = null;
 
+const STOP_HOTKEY = 'Control+Alt+Shift+P';
+let currentPhase = 'setup';
+
+ipcMain.on('share:phase-changed', (event, phase) => {
+  currentPhase = phase;
+  const isSharing = phase === 'live' || phase === 'switching';
+  if (isSharing && !globalShortcut.isRegistered(STOP_HOTKEY)) {
+    globalShortcut.register(STOP_HOTKEY, () => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (win) win.webContents.send('hotkey:stop');
+    });
+  } else if (!isSharing && globalShortcut.isRegistered(STOP_HOTKEY)) {
+    globalShortcut.unregister(STOP_HOTKEY);
+  }
+});
+
 function applyWindowMode(win, mode) {
   const config = WINDOW_MODES[mode];
   if (!config) throw new Error(`unknown window mode: ${mode}`);
@@ -116,6 +132,22 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  // Spec 2 §6.2: a close during an active share (or mid-switch, since the
+  // old source is still live until the switch completes) would otherwise
+  // silently cut off every viewer with no warning.
+  win.on('close', (event) => {
+    if (currentPhase !== 'live' && currentPhase !== 'switching') return;
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'question',
+      buttons: ['Cancelar', 'Fechar mesmo assim'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'Um compartilhamento está ativo',
+      detail: 'Fechar a janela agora encerra a transmissão para quem estiver assistindo.',
+    });
+    if (choice !== 1) event.preventDefault();
+  });
 
   // Lets the renderer pause the audio meter and metrics polling instead of
   // burning CPU next to whatever the user is sharing (spec §4.6) -- covers
@@ -800,3 +832,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => globalShortcut.unregisterAll());

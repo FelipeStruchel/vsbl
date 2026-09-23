@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld('vsblDesktop', {
   getSessionToken: () => ipcRenderer.invoke('session:get-token'),
   getPrefs: () => ipcRenderer.invoke('prefs:get'),
   setPrefs: (patch) => ipcRenderer.invoke('prefs:set', patch),
+  notifyPhaseChanged: (phase) => ipcRenderer.send('share:phase-changed', phase),
+  onStopHotkey: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('hotkey:stop', listener);
+    return () => ipcRenderer.removeListener('hotkey:stop', listener);
+  },
 
   setWindowMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
   onVisibilityChange: (cb) => {
