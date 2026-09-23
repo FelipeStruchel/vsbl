@@ -11,13 +11,12 @@ type Handlers = {
 
 export class Signaling {
   private socket: Socket;
-  /** Stable for this instance's whole lifetime, unlike socket.id (a new one
-   * is assigned on every reconnect) -- lets the server recognize a
-   * returning peer as the same one and keep their room role (see
-   * signaling/src/rooms.ts). */
-  private clientId = crypto.randomUUID();
 
-  constructor(url: string) {
+  /** clientId is resolved by the caller (web: localStorage via
+   * client-id.ts, desktop: userData/session.json via IPC) instead of
+   * generated here -- lets each platform decide where the identity lives
+   * while this class stays platform-agnostic (spec 2 §5.1). */
+  constructor(url: string, private clientId: string) {
     this.socket = io(url, { path: "/socket.io/", autoConnect: false });
   }
 
@@ -37,13 +36,16 @@ export class Signaling {
     this.socket.on(event as string, cb as (...args: unknown[]) => void);
   }
 
-  joinRoom(slug: string, password?: string): void {
-    this.socket.emit(
-      "join-room",
-      password === undefined
-        ? { slug, clientId: this.clientId }
-        : { slug, password, clientId: this.clientId },
-    );
+  /** asPresenter is only ever sent (as `true`) by the desktop app joining a
+   * room it didn't create (spec 2 §6.5) -- web/src/main.ts never passes it,
+   * so a plain viewer's join-room payload is unchanged from before. */
+  joinRoom(slug: string, password?: string, asPresenter?: boolean): void {
+    this.socket.emit("join-room", {
+      slug,
+      clientId: this.clientId,
+      ...(password !== undefined ? { password } : {}),
+      ...(asPresenter ? { asPresenter: true } : {}),
+    });
   }
   signal(to: string, data: unknown): void { this.socket.emit("signal", { to, data }); }
 }
