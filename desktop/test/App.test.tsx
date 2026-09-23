@@ -43,6 +43,8 @@ beforeEach(() => {
     notifyPhaseChanged: vi.fn(),
     onStopHotkey: vi.fn(() => () => {}),
     onDeepLinkRoom: vi.fn(() => () => {}),
+    onUpdateReady: vi.fn(() => () => {}),
+    installUpdate: vi.fn(),
     setPrefs: vi.fn().mockResolvedValue({}),
   };
 });
@@ -95,6 +97,27 @@ describe("App", () => {
     // without act().
     act(() => deepLinkCb!("abcdefghijkl"));
     expect(screen.getByLabelText(/link ou código/i)).toHaveValue("abcdefghijkl");
+  });
+
+  it("shows the update badge once the main process reports a download finished, and installs on click", async () => {
+    let updateReadyCb: (() => void) | null = null;
+    (window as any).vsblDesktop.onUpdateReady = vi.fn((cb: () => void) => {
+      updateReadyCb = cb;
+      return () => {};
+    });
+    const store = createStore();
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+
+    expect(screen.queryByLabelText(/atualização pronta/i)).not.toBeInTheDocument();
+    expect(updateReadyCb).not.toBeNull();
+    act(() => updateReadyCb!());
+    const badge = screen.getByLabelText(/atualização pronta/i);
+    expect(badge).toBeInTheDocument();
+
+    fireEvent.click(badge);
+    expect(window.vsblDesktop.installUpdate).toHaveBeenCalledTimes(1);
   });
 
   it("Compartilhar tela from the room shows the source picker, then starts sharing and goes compact", async () => {

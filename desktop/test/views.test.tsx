@@ -5,6 +5,7 @@ import { StatusChip } from "../renderer/views/StatusChip.js";
 import { RoomChip } from "../renderer/views/RoomChip.js";
 import { AudioMeter } from "../renderer/views/AudioMeter.js";
 import { ViewerList } from "../renderer/views/ViewerList.js";
+import { UpdateBadge } from "../renderer/views/UpdateBadge.js";
 
 beforeEach(() => {
   // AudioMeter's rAF loop subscribes to this (final-review fix #5).
@@ -114,5 +115,14 @@ describe("ViewerList", () => {
     ]);
     render(<ViewerList peers={peers} />);
     expect(screen.queryByLabelText("compartilhando agora")).not.toBeInTheDocument();
+  });
+});
+
+describe("UpdateBadge", () => {
+  it("calls onInstall when clicked", () => {
+    const onInstall = vi.fn();
+    render(<UpdateBadge onInstall={onInstall} />);
+    fireEvent.click(screen.getByLabelText(/atualização pronta/i));
+    expect(onInstall).toHaveBeenCalledTimes(1);
   });
 });

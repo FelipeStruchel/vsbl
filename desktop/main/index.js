@@ -313,6 +313,9 @@ ipcMain.on('share:started', (_event, info) => {
 ipcMain.on('share:failed', (_event, message) => {
   console.error('[share] failed', message);
 });
+ipcMain.on('update:install', () => {
+  autoUpdater.quitAndInstall();
+});
 
 app.whenReady().then(() => {
   const win = createWindow();
@@ -340,14 +343,19 @@ app.whenReady().then(() => {
   // true, so this downloads silently in the background and installs on the
   // next normal quit -- never forcing a restart mid-session. Quitting
   // already ends any active share, so "install on quit" can never
-  // interrupt one.
+  // interrupt one. checkForUpdates() (not ...AndNotify) since the renderer
+  // shows its own small "update ready" icon once downloaded instead of
+  // relying on the OS-native notification.
   if (!isHarnessMode && app.isPackaged) {
     autoUpdater.on('error', (err) => {
       console.error('[update] error', (err && err.message) || err);
     });
+    autoUpdater.on('update-downloaded', () => {
+      win.webContents.send('update:ready');
+    });
     setTimeout(() => {
-      autoUpdater.checkForUpdatesAndNotify().catch((err) => {
-        console.error('[update] checkForUpdatesAndNotify failed', (err && err.message) || err);
+      autoUpdater.checkForUpdates().catch((err) => {
+        console.error('[update] checkForUpdates failed', (err && err.message) || err);
       });
     }, 10_000);
   }

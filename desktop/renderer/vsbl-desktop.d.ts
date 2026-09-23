@@ -42,6 +42,8 @@ declare global {
       notifyPhaseChanged(phase: string): void;
       onStopHotkey(cb: () => void): () => void;
       onDeepLinkRoom(cb: (slug: string) => void): () => void;
+      onUpdateReady(cb: () => void): () => void;
+      installUpdate(): void;
       setAlwaysOnTop(value: boolean): Promise<boolean>;
       startAudioCapture(pid: number, exclude: boolean): void;
       stopAudioCapture(): void;

@@ -19,6 +19,12 @@ contextBridge.exposeInMainWorld('vsblDesktop', {
     ipcRenderer.on('deep-link:room', listener);
     return () => ipcRenderer.removeListener('deep-link:room', listener);
   },
+  onUpdateReady: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('update:ready', listener);
+    return () => ipcRenderer.removeListener('update:ready', listener);
+  },
+  installUpdate: () => ipcRenderer.send('update:install'),
   setAlwaysOnTop: (value) => ipcRenderer.invoke('window:set-always-on-top', value),
 
   setWindowMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { SetupView } from "../views/SetupView.js";
 import { LivePanel } from "../views/LivePanel.js";
+import { UpdateBadge } from "../views/UpdateBadge.js";
 import type { Store } from "../state/store.js";
 import type { SessionApi } from "../services/session.js";
 import type { CaptureApi } from "../services/capture.js";
@@ -23,6 +24,8 @@ export function App({
   useEffect(() => window.vsblDesktop.onDeepLinkRoom((slug) => {
     if (store.getSnapshot().roomPhase === "not-in-room") setDeepLinkSlug(slug);
   }), [store]);
+
+  useEffect(() => window.vsblDesktop.onUpdateReady(() => store.patch({ updateReady: true })), [store]);
 
   useEffect(() => {
     session.ensureLocalRoom();
@@ -147,8 +150,9 @@ export function App({
     });
   }, [state.qualityId, state.fps, state.excludePid, state.alwaysOnTop, state.username]);
 
+  let view: JSX.Element;
   if (state.roomPhase === "not-in-room" || state.roomPhase === "joining") {
-    return (
+    view = (
       <SetupView
         store={store}
         mode="entry"
@@ -156,9 +160,8 @@ export function App({
         initialJoinSlug={deepLinkSlug}
       />
     );
-  }
-  if (state.sharingPhase === "switching") {
-    return (
+  } else if (state.sharingPhase === "switching") {
+    view = (
       <SetupView
         store={store}
         mode="pick-source"
@@ -167,15 +170,23 @@ export function App({
         submitLabel={capture.getActiveStream() ? "Confirmar" : "Compartilhar"}
       />
     );
+  } else {
+    view = (
+      <LivePanel
+        store={store}
+        capture={capture}
+        onShareOrSwitch={() => void handleShareOrSwitch()}
+        onParar={() => void handleParar()}
+        onSair={() => void handleSair()}
+        onToggleExpand={() => void handleToggleExpand()}
+      />
+    );
   }
+
   return (
-    <LivePanel
-      store={store}
-      capture={capture}
-      onShareOrSwitch={() => void handleShareOrSwitch()}
-      onParar={() => void handleParar()}
-      onSair={() => void handleSair()}
-      onToggleExpand={() => void handleToggleExpand()}
-    />
+    <>
+      {view}
+      {state.updateReady && <UpdateBadge onInstall={() => window.vsblDesktop.installUpdate()} />}
+    </>
   );
 }

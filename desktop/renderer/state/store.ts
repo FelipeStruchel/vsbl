@@ -62,6 +62,11 @@ export interface AppState {
   audio: AudioState;
   alwaysOnTop: boolean;
   error: string | null;
+  /** Set once electron-updater finishes a silent background download --
+   * shows the small install-now icon. Never reset back to false; the app
+   * quits/relaunches (install-now) or restarts on next normal quit either
+   * way, so there's no later moment where "false" would be correct again. */
+  updateReady: boolean;
 }
 
 export const DEFAULT_STATE: AppState = {
@@ -84,6 +89,7 @@ export const DEFAULT_STATE: AppState = {
   audio: { status: "unavailable", reason: "no-app-selected" },
   alwaysOnTop: false,
   error: null,
+  updateReady: false,
 };
 
 const EMPTY_METRICS: ConnectionMetrics = { rttMs: null, fps: null, limitation: null };

@@ -228,6 +228,26 @@ input:focus, select:focus, button:focus-visible {
   .status-chip__dot { animation: none; }
 }
 
+/* ---------- UpdateBadge (post-download install-now icon) ---------- */
+
+.update-badge {
+  position: fixed;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .85rem;
+  line-height: 1;
+  border-radius: 50%;
+  background: var(--accent);
+  border-color: var(--accent);
+  z-index: 10;
+}
+
 /* ---------- AudioMeter ---------- */
 
 .audio-meter {
