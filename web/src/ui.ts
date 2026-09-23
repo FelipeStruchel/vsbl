@@ -2,6 +2,7 @@ import {
   QUALITY_PRESETS, DEFAULT_QUALITY_ID, FPS_OPTIONS, DEFAULT_FPS, findQualityPreset,
   type QualityPreset,
 } from "./quality.js";
+import { getSavedUsername } from "./username.js";
 
 export interface LandingCallbacks {
   onCreate: (password?: string) => void;
@@ -37,7 +38,7 @@ export function renderLanding(root: HTMLElement, cb: LandingCallbacks): void {
 }
 
 export interface RoomCallbacks {
-  onEnter: () => void;
+  onEnter: (username: string) => void;
 }
 
 export function renderRoomShell(root: HTMLElement, slug: string, cb: RoomCallbacks): void {
@@ -50,6 +51,7 @@ export function renderRoomShell(root: HTMLElement, slug: string, cb: RoomCallbac
         <span id="status">desconectado</span>
       </header>
       <div id="gate">
+        <label>seu nome (opcional) <input id="username-input" placeholder="Anônimo" value="${getSavedUsername()}" autocomplete="off" /></label>
         <button id="enter">Entrar na sala</button>
         <p>O áudio começa após esse clique (política de autoplay do navegador).</p>
       </div>
@@ -59,7 +61,9 @@ export function renderRoomShell(root: HTMLElement, slug: string, cb: RoomCallbac
         <button class="empty-retry" hidden>Tentar novamente</button>
       </div>
     </section>`;
-  root.querySelector<HTMLButtonElement>("#enter")!.onclick = () => cb.onEnter();
+  root.querySelector<HTMLButtonElement>("#enter")!.onclick = () => {
+    cb.onEnter(root.querySelector<HTMLInputElement>("#username-input")!.value);
+  };
 }
 
 /** Shown to host and viewers alike -- "how many people are watching right
@@ -191,6 +195,7 @@ export interface Tile {
   setNeedsGesture: (needed: boolean) => void;
   /** Live connection stats — ping (RTT) and decoded video fps. */
   setMetrics: (rttMs: number | null, fps: number | null) => void;
+  setUsername: (name: string) => void;
   remove: () => void;
 }
 
@@ -202,6 +207,7 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
     el.dataset.peer = peerId;
     el.innerHTML = `
       <video autoplay playsinline></video>
+      <span class="tile-username"></span>
       <div class="tile-status">
         <span class="live-dot" aria-hidden="true"></span>
         <span class="live-label">ao vivo</span>
@@ -255,6 +261,7 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
   const video = el.querySelector("video")!;
   const gesture = el.querySelector<HTMLButtonElement>(".gesture")!;
   const metrics = el.querySelector<HTMLElement>(".metrics")!;
+  const usernameEl = el.querySelector<HTMLElement>(".tile-username")!;
   return {
     root: el,
     video,
@@ -264,6 +271,7 @@ export function ensureTile(container: HTMLElement, peerId: string): Tile {
       const fpsText = fps === null ? "--" : `${fps}fps`;
       metrics.textContent = `${rttText} · ${fpsText}`;
     },
+    setUsername: (name) => { usernameEl.textContent = name; },
     remove: () => el!.remove(),
   };
 }
