@@ -30,10 +30,13 @@ export interface SessionApi {
   ensureLocalRoom(): string;
   /** Connects and joins an explicit slug (creating the room if it's new),
    * resolving once room-joined confirms. Rejects after JOIN_TIMEOUT_MS or
-   * on error-msg -- spec §4.4 step 2. Exposed mainly for the --verify-e2e
-   * harness (Task 21), which needs a slug a companion browser viewer
-   * already knows; the real UI uses connect() below instead. */
-  joinRoom(slug: string, password?: string): Promise<RoomReadyInfo>;
+   * on error-msg -- spec §4.4 step 2. asPresenter defaults to true: the
+   * desktop app has no viewer mode, so every room it joins -- whether it
+   * created the room or is joining one by link (spec 2 §6.5) -- it joins
+   * to present. Exposed mainly for the --verify-e2e harness (Task 21) and
+   * the "Entrar com um link" UI (Task 13); the "Ir ao vivo"-from-scratch
+   * flow uses connect() below instead. */
+  joinRoom(slug: string, password?: string, asPresenter?: boolean): Promise<RoomReadyInfo>;
   /** connect() is joinRoom() under ensureLocalRoom()'s locally-generated
    * slug -- what the real "Ir ao vivo" flow (Task 19) calls. */
   connect(password?: string): Promise<RoomReadyInfo>;
@@ -43,7 +46,7 @@ export interface SessionApi {
   leaveRoom(): void;
 }
 
-export function createSession(store: Store): SessionApi {
+export function createSession(store: Store, clientId: string): SessionApi {
   let signaling: Signaling | null = null;
   let hub: PeerHub | null = null;
   let selfIsHost = false;
@@ -154,13 +157,13 @@ export function createSession(store: Store): SessionApi {
     return currentSlug;
   }
 
-  function joinRoom(slug: string, password?: string): Promise<RoomReadyInfo> {
+  function joinRoom(slug: string, password?: string, asPresenter = true): Promise<RoomReadyInfo> {
     currentSlug = slug;
     const identity = roomIdentity(slug);
     store.patch({ slug, roomName: identity.name });
     applyAccentColor(identity.color);
     currentPassword = password;
-    signaling = new Signaling(SIGNALING_URL);
+    signaling = new Signaling(SIGNALING_URL, clientId);
     const s = signaling;
 
     return new Promise((resolve, reject) => {
@@ -236,7 +239,7 @@ export function createSession(store: Store): SessionApi {
       // s.joinRoom is Signaling's own wire-level "join-room" emit (web/src/
       // signaling.ts) -- an unrelated same-named method on a different
       // object from this file's own joinRoom() above.
-      s.onConnect(() => s.joinRoom(slug, currentPassword));
+      s.onConnect(() => s.joinRoom(slug, currentPassword, asPresenter));
       s.onReconnect(() => store.patch({ connection: "online" }));
       s.onDisconnect(() => store.patch({ connection: "reconnecting" }));
       s.onConnectError(() => store.patch({ connection: "reconnecting" }));

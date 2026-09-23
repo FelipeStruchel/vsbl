@@ -115,6 +115,23 @@ export function App({
     store.patch({ mode: next });
   }, [store]);
 
+  // Spec 2 §6.1/§6.2/§6.3: keep the main process's close-confirm/hotkey
+  // guard and the persisted prefs file in sync with the live store.
+  useEffect(() => {
+    window.vsblDesktop.notifyPhaseChanged(state.phase);
+  }, [state.phase]);
+
+  useEffect(() => window.vsblDesktop.onStopHotkey(() => void handleParar()), [handleParar]);
+
+  useEffect(() => {
+    void window.vsblDesktop.setPrefs({
+      qualityId: state.qualityId,
+      fps: state.fps,
+      excludePid: state.excludePid,
+      alwaysOnTop: state.alwaysOnTop,
+    });
+  }, [state.qualityId, state.fps, state.excludePid, state.alwaysOnTop]);
+
   if (state.phase === "switching") {
     return (
       <SetupView

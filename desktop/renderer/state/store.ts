@@ -43,6 +43,7 @@ export interface AppState {
   connection: ConnectionState;
   viewers: ReadonlyMap<string, ViewerEntry>;
   audio: AudioState;
+  alwaysOnTop: boolean;
   error: string | null;
 }
 
@@ -61,6 +62,7 @@ export const DEFAULT_STATE: AppState = {
   connection: "offline",
   viewers: new Map(),
   audio: { status: "unavailable", reason: "no-app-selected" },
+  alwaysOnTop: false,
   error: null,
 };
 

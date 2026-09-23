@@ -40,6 +40,9 @@ beforeEach(() => {
     setWindowMode: vi.fn().mockResolvedValue({ width: 0, height: 0 }),
     reportShareStarted: vi.fn(),
     reportShareFailed: vi.fn(),
+    notifyPhaseChanged: vi.fn(),
+    onStopHotkey: vi.fn(() => () => {}),
+    setPrefs: vi.fn().mockResolvedValue({}),
   };
 });
 
@@ -119,5 +122,56 @@ describe("App", () => {
     await waitFor(() => expect(store.getSnapshot().phase).toBe("setup"));
     expect(capture.stopShare).toHaveBeenCalledTimes(1);
     expect(session.stopSharing).toHaveBeenCalledTimes(1);
+  });
+
+  it("notifies the main process of every phase change", async () => {
+    const store = createStore();
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+    expect(window.vsblDesktop.notifyPhaseChanged).toHaveBeenCalledWith("setup");
+
+    await waitFor(() => screen.getByText("Tela inteira"));
+    fireEvent.click(screen.getByText("Tela inteira").closest("button")!);
+    fireEvent.click(screen.getByText("Ir ao vivo"));
+
+    await waitFor(() => expect(window.vsblDesktop.notifyPhaseChanged).toHaveBeenLastCalledWith("live"));
+  });
+
+  it("stops sharing when the main process reports the global stop hotkey", async () => {
+    let hotkeyCb: (() => void) | null = null;
+    (window as any).vsblDesktop.onStopHotkey = vi.fn((cb: () => void) => {
+      hotkeyCb = cb;
+      return () => {};
+    });
+    const store = createStore();
+    store.patch({ phase: "live", mode: "compact" });
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+
+    expect(hotkeyCb).not.toBeNull();
+    hotkeyCb!();
+    await waitFor(() => expect(store.getSnapshot().phase).toBe("setup"));
+    expect(capture.stopShare).toHaveBeenCalledTimes(1);
+    expect(session.stopSharing).toHaveBeenCalledTimes(1);
+  });
+
+  it("persists quality/fps/excludePid/alwaysOnTop to prefs.json whenever any of them change", async () => {
+    const store = createStore();
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+    (window.vsblDesktop.setPrefs as ReturnType<typeof vi.fn>).mockClear();
+
+    store.patch({ fps: 60 });
+    await waitFor(() =>
+      expect(window.vsblDesktop.setPrefs).toHaveBeenLastCalledWith({
+        qualityId: store.getSnapshot().qualityId,
+        fps: 60,
+        excludePid: store.getSnapshot().excludePid,
+        alwaysOnTop: store.getSnapshot().alwaysOnTop,
+      }),
+    );
   });
 });
