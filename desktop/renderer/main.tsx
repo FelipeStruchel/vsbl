@@ -20,6 +20,7 @@ async function main(): Promise<void> {
     fps: prefs.fps ?? DEFAULT_STATE.fps,
     excludePid: prefs.excludePid ?? DEFAULT_STATE.excludePid,
     alwaysOnTop: prefs.alwaysOnTop ?? DEFAULT_STATE.alwaysOnTop,
+    username: prefs.username ?? DEFAULT_STATE.username,
   });
   const session = createSession(store, clientId);
   const capture = createCapture(store);

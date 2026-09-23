@@ -59,11 +59,11 @@ let currentWindowMode = 'setup';
 let savedSetupBounds = null;
 
 const STOP_HOTKEY = 'Control+Alt+Shift+P';
-let currentPhase = 'setup';
+let currentPhase = 'idle';
 
 ipcMain.on('share:phase-changed', (event, phase) => {
   currentPhase = phase;
-  const isSharing = phase === 'live' || phase === 'switching';
+  const isSharing = phase === 'sharing' || phase === 'switching';
   if (isSharing && !globalShortcut.isRegistered(STOP_HOTKEY)) {
     globalShortcut.register(STOP_HOTKEY, () => {
       const win = BrowserWindow.fromWebContents(event.sender);
@@ -146,7 +146,7 @@ function createWindow() {
   // old source is still live until the switch completes) would otherwise
   // silently cut off every viewer with no warning.
   win.on('close', (event) => {
-    if (currentPhase !== 'live' && currentPhase !== 'switching') return;
+    if (currentPhase !== 'sharing' && currentPhase !== 'switching') return;
     const choice = dialog.showMessageBoxSync(win, {
       type: 'question',
       buttons: ['Cancelar', 'Fechar mesmo assim'],

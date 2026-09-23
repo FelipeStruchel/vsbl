@@ -138,8 +138,9 @@ export function App({
       fps: state.fps,
       excludePid: state.excludePid,
       alwaysOnTop: state.alwaysOnTop,
+      username: state.username,
     });
-  }, [state.qualityId, state.fps, state.excludePid, state.alwaysOnTop]);
+  }, [state.qualityId, state.fps, state.excludePid, state.alwaysOnTop, state.username]);
 
   if (state.roomPhase === "not-in-room" || state.roomPhase === "joining") {
     return <SetupView store={store} mode="entry" onSubmitEntry={(u, slug, pw) => void handleEnterRoom(u, slug, pw)} />;

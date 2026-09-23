@@ -29,6 +29,7 @@ declare global {
     fps?: number;
     excludePid?: number | null;
     alwaysOnTop?: boolean;
+    username?: string;
   }
   interface Window {
     vsblDesktop: {

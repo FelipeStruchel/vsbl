@@ -159,6 +159,23 @@ describe("App", () => {
     expect(session.leaveRoom).toHaveBeenCalledTimes(1);
   });
 
+  it("persists the username to prefs.json once it's set on room entry", async () => {
+    const store = createStore();
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+    (window.vsblDesktop.setPrefs as ReturnType<typeof vi.fn>).mockClear();
+
+    fireEvent.change(screen.getByLabelText(/seu nome/i), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByText("Entrar na sala"));
+
+    await waitFor(() =>
+      expect(window.vsblDesktop.setPrefs).toHaveBeenCalledWith(
+        expect.objectContaining({ username: "Ana" }),
+      ),
+    );
+  });
+
   it("notifies the main process of every sharingPhase change", async () => {
     const store = createStore();
     const session = fakeSession();
