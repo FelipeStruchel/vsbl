@@ -25,31 +25,24 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
   fluxo "Ir ao vivo" transacional, painel ao vivo (conexão/saúde por espectador/áudio).
   23 tasks + 1 rodada de fix pela revisão final. Deployado em produção 2026-09-23.
   `docs/superpowers/specs/2026-09-21-desktop-identity-revamp-design.md`.
+- **Spec 2 — Sessão de dispositivo + itens de ciclo de vida** (2026-09-23) — `RoomRegistry`
+  em memória virou Postgres-backed (`sessions`/`rooms`/`room_presenters`); token de
+  dispositivo persistido (`userData/session.json`) substitui o `clientId` regenerado a
+  cada abertura do app; sala vazia sobrevive 5 minutos (reaper) em vez de morrer na hora;
+  itens de ciclo de vida do Electron (prefs lembradas, confirmar antes de fechar durante
+  compartilhamento ativo, atalho global `Ctrl+Alt+Shift+P`, sempre-no-topo); desktop ganhou
+  "Entrar com um link" — junta uma sala já existente como apresentador adicional (versão
+  mínima do multi-apresentador, ver "Depois da spec 2" abaixo pra versão permanente). 13
+  tasks + 1 rodada de fix pela revisão final (2 Important: handlers do signaling sem
+  try/catch podiam derrubar o processo inteiro num erro transitório de banco; join por
+  link falhava silenciosamente virando sala nova em vez de erro num typo). Ainda não
+  deployado em produção — falta subir o Postgres na VPS (`docker compose up -d --build`
+  já aplica o schema sozinho no boot). `docs/superpowers/specs/2026-09-23-session-lifecycle-design.md`,
+  `docs/superpowers/plans/2026-09-23-session-lifecycle.md`.
 
 ## Em andamento
 
-- **Spec 2 — Sessão de dispositivo + itens de ciclo de vida** (brainstorm iniciado
-  2026-09-23, ainda não escrita). Escopo decidido até agora:
-  - **Sessão de dispositivo**: troca o `clientId` local (regenerado a cada abertura do
-    app — hoje é uma gambiarra) por um token opaco persistido localmente, validado contra
-    um banco de verdade no servidor (Postgres, já cabe na VPS). Sem e-mail/senha — só
-    identidade estável por instalação, com espaço pra evoluir pra conta de verdade depois.
-  - **Banco substitui o `RoomRegistry` em memória** (`signaling/src/rooms.ts`). Desenhar o
-    schema já pensando em múltiplos apresentadores por sala (sala ↔ conjunto de sessões
-    com papel de apresentador, não um `hostClientId` único) — mesmo implementando só "um
-    apresentador" nessa spec, pra não ter que refazer o schema quando o multi-host chegar.
-  - **Sala vazia expira em 5 minutos** (hoje deleta instantaneamente). Não é pra permitir
-    "fechar o app e voltar depois" — filosofia é fechar mesmo quando vazia. O único motivo
-    do prazo é cobrir o edge-case de todo mundo (host + viewers) cair ao mesmo tempo por
-    instabilidade de rede: sem esse respiro, a sala reseta e o reconnect pode reeleger
-    host errado (o mesmo tipo de bug que o `clientId` já corrigiu pro caso "só o host
-    caiu").
-  - **Itens de ciclo de vida do Electron** (independentes do banco, podem andar em
-    paralelo): lembrar qualidade/fps/app excluído entre execuções, confirmar antes de
-    fechar a janela durante um compartilhamento ativo, atalho global pra parar, sempre-no-
-    topo.
-  - Ainda falta: aprovar o design em seções, escrever o spec file, revisar, plano de
-    implementação.
+(nada no momento)
 
 ## Investigação aberta (não é spec, é bug)
 

@@ -34,9 +34,12 @@ lá.
   projeto não usa `test.globals` do vitest — precisa de `afterEach(cleanup)` explícito).
   `electron-builder` (NSIS) + `electron-updater` (provider genérico self-hosted, aponta
   pro `/download/` que a própria VPS já serve).
-- **signaling**: Node 24, TypeScript, Socket.IO 4.8, Vitest.
-- **infra**: Docker Compose (`caddy` + `signaling` + `coturn`), sem Kubernetes nem nada
-  além disso.
+- **signaling**: Node 24, TypeScript, Socket.IO 4.8, Vitest, `pg` (driver cru, sem ORM),
+  Postgres 17 (`sessions`/`rooms`/`room_presenters` — sessão de dispositivo + salas
+  persistidas, ver spec 2). Migração é um SQL idempotente (`migrations/001_init.sql`)
+  rodado no boot, sem ferramenta de migração.
+- **infra**: Docker Compose (`caddy` + `signaling` + `coturn` + `postgres`), sem Kubernetes
+  nem nada além disso.
 
 ## Convenções e armadilhas já mapeadas
 
@@ -54,6 +57,14 @@ lá.
   reinstalar quebra com erro claro do esbuild explicando exatamente isso — `rm -rf
   node_modules && npm install` do lado que vai rodar resolve, mas quebra o outro lado até
   reinstalar de novo lá.
+- **Testes do `signaling/` exigem um Postgres real** (nunca mock da camada de dados —
+  ver spec 2). `signaling/docker-compose.test.yml` sobe um `postgres:17-alpine` efêmero na
+  porta `55433` (`docker compose -f signaling/docker-compose.test.yml up -d` antes de
+  `npm test`) — porta separada da usada por outros projetos neste ambiente. Docker Desktop
+  com integração WSL precisa estar ligado (`docker ps` funciona de dentro do WSL quando
+  está). `signaling/vitest.config.ts` tem `fileParallelism: false` de propósito — os
+  arquivos de teste que tocam o banco fazem `TRUNCATE` no `beforeEach` e rodar em paralelo
+  causa corrida entre eles.
 - **Empacotar o instalador Windows (`npm run dist` em `desktop/`) precisa rodar em Windows
   de verdade**, não WSL puro (o passo de assinatura/NSIS do `electron-builder` exige Wine
   no Linux). Fluxo que já funcionou: do PowerShell, `net use Z: \\wsl$\<distro>\home\...`
