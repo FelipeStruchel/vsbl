@@ -67,11 +67,30 @@ lá.
   causa corrida entre eles.
 - **Empacotar o instalador Windows (`npm run dist` em `desktop/`) precisa rodar em Windows
   de verdade**, não WSL puro (o passo de assinatura/NSIS do `electron-builder` exige Wine
-  no Linux). Fluxo que já funcionou: do PowerShell, `net use Z: \\wsl$\<distro>\home\...`
-  (ou `pushd` no `cmd.exe`, que mapeia sozinho sem pedir credencial) — `npm run dist`
-  direto por caminho UNC falha (`cmd.exe` não aceita UNC como diretório atual).
-  `desktop/node_modules/.bin/tsc` sem `+x` funciona via `node node_modules/typescript/bin/tsc
-  --noEmit` como alternativa dentro do WSL.
+  no Linux). `desktop/node_modules/.bin/tsc` sem `+x` funciona via `node
+  node_modules/typescript/bin/tsc --noEmit` como alternativa dentro do WSL.
+  - **Via um terminal Windows real** (aberto pelo usuário, não via `cmd.exe`/`powershell.exe`
+    chamado de dentro do WSL): `net use Z: \\wsl$\<distro>\home\...` (ou `pushd` no
+    `cmd.exe`, que mapeia sozinho sem pedir credencial) — `npm run dist` direto por
+    caminho UNC falha (`cmd.exe` não aceita UNC como diretório atual).
+  - **Via Claude Code rodando dentro do WSL** (sem terminal Windows manual): o mapeamento
+    UNC acima **falha sempre** quando `cmd.exe`/`powershell.exe` são invocados via
+    interop do WSL (não é um terminal interativo real, não tem acesso ao redirector
+    `\\wsl$`/`\\wsl.localhost`) — confirmado na prática, não só suspeita. O caminho que
+    funciona: copiar o repo (exceto `node_modules`, `.git`, `.superpowers`, `release/`,
+    `renderer/dist`) pra um caminho nativo do Windows via o passthrough `/mnt/c/...`
+    (ex.: `/mnt/c/Users/<user>/vsbl-build/vsbl/`) — isso evita UNC completamente, já que
+    `/mnt/c/` é passthrough direto (drvfs), não compartilhamento de rede. Dali, rodar
+    `cmd.exe /c "cd /d C:\...\desktop && npm ci && npm run dist"` funciona normal. Passos
+    importantes: (1) `desktop/` importa `web/src/*.ts` por caminho relativo — o bundler
+    (`esbuild`) também precisa de `web/node_modules` instalado (rodar `npm ci` em
+    `web/` também na cópia, não só em `desktop/`), senão falha resolvendo
+    `socket.io-client`/`@fontsource/rubik`; (2) o addon nativo pré-compilado em
+    `desktop/native/build/Release/vsbl_native.node` (se já existir no checkout local)
+    é copiado junto e evita precisar do toolchain C++/MSVC só pra empacotar; (3) bump de
+    versão (`npm version patch --no-git-tag-version`) deve rodar no checkout canônico do
+    WSL primeiro (pra ficar no histórico do git), depois copiar `package.json`/
+    `package-lock.json` atualizados pra cópia Windows antes do `npm ci` lá.
 - **Identidade visual**: tokens compartilhados em `web/src/brand/tokens.css` (paleta "cada
   sala tem uma cor" — 5 cores fixas, nome de sala derivado por hash do slug em
   `web/src/brand/room-identity.ts`). Ícone gerado a partir de um SVG mestre
