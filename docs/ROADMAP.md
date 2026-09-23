@@ -47,8 +47,10 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
   liga/desliga sua própria transmissão a qualquer momento (sem papel fixo de host), o
   desktop ganha um grid (modo expandido) pra ver todo mundo compartilhando, o modo compacto
   vira uma opção deliberadamente mínima (nunca mostra os outros). Inclui username por sessão
-  e deep link (`vsbl://`) pra abrir o app direto de um link de sala. `web/` só ganha o
-  protocolo pronto — botão de compartilhar visível fica pro restyle.
+  e deep link (`vsbl://`) pra abrir o app direto de um link de sala. No `web/`, o fluxo de
+  host que já existe continua funcionando (rewired pro sinal novo), o viewer ganha tiles
+  dinâmicas — só o botão de "virar apresentador no meio da sessão" pra quem entrou como
+  viewer fica pro restyle.
   `docs/superpowers/specs/2026-09-23-desktop-full-participant-design.md`.
 
 ## Investigação aberta (não é spec, é bug)

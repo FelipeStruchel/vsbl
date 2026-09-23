@@ -47,10 +47,15 @@ alguém — fora de escopo aqui, mas a coluna já nasce pronta pra isso).
   tiles e na lista de participantes no lugar de identificadores genéricos.
 - Deep link: o app registra o protocolo `vsbl://` (Electron), e a página de sala no `web/`
   tenta abrir o app quando o link é clicado, com fallback pra continuar no navegador.
-- No `web/`: o protocolo/camada compartilhada (`web/src/*.ts`) fica pronta pra qualquer peer
-  compartilhar, mas o botão de "compartilhar" no navegador continua escondido — a UI do
-  `web/` só ganha isso de verdade no projeto de restyle (depois desta spec), pra não refazer
-  design duas vezes.
+- No `web/`: o fluxo de host que já existe hoje (criar sala pelo navegador, virar host)
+  continua funcionando exatamente como funciona — só troca por baixo dos panos pro sinal
+  novo de `start-sharing`/`stop-sharing` em vez de depender de `isHost`. O viewer do `web/`
+  ganha um upgrade real: hoje já lida com múltiplos apresentadores fixados no join (spec 2),
+  passa a lidar com apresentadores aparecendo/sumindo dinamicamente a qualquer momento. O
+  que fica de fora é só a peça genuinamente nova: um botão pra quem entrou *só assistindo*
+  virar apresentador no meio da sessão, sem nunca ter passado pelo fluxo de criar sala — a
+  UI de hoje não tem lugar nenhum pra esse botão aparecer, e desenhar isso fica pro projeto
+  de restyle, pra não refazer design duas vezes.
 
 ### 1.4 Fora desta spec
 
@@ -77,7 +82,7 @@ Windows (o app hoje só roda em Windows). Botão de "compartilhar" visível no `
 | Username | Por sessão (Postgres), editável a cada entrada, opcional com fallback fixo | Sessão já sobrevive a reconexão (spec 2); pedir de novo toda vez seria fricção |
 | Fallback de username | String fixa "Anônimo" (sem geração de nickname único) | Feature simples — reaproveitar o gerador de nome de sala por hash inflaria escopo à toa |
 | Deep link | Protocolo customizado `vsbl://` + fallback com botão na página web | Padrão já usado por Discord/Slack/Spotify; não existe equivalente limpo de App Links no Windows pra `https://` direto |
-| Escopo no `web/` | Protocolo pronto agora; botão de compartilhar escondido até o restyle | Evita desenhar a UI do botão duas vezes |
+| Escopo no `web/` | Fluxo de host existente é rewired pro sinal novo (sem mudar UX); viewer ganha tiles dinâmicas; botão de "virar apresentador no meio da sessão" (não existe hoje) fica pro restyle | Evita desenhar essa UI nova duas vezes; o que já existe não precisa esperar |
 
 ---
 
@@ -223,10 +228,12 @@ pelo conteúdo do vídeo.
 
 No desktop, `session:get-token`/`session:get-username` (nova IPC, ou estendendo
 `prefs:get`) devolve o username salvo antes do primeiro render, igual o token já faz hoje
-(spec 2, `main.tsx`). No `web/`, como o botão de compartilhar continua escondido até o
-restyle, o campo de username só precisa aparecer pra quem *vai* usá-lo — ou seja, nenhuma
-mudança de UI no `web/` agora; o protocolo já aceita `username` no `join-room` de qualquer
-cliente, então quando o restyle vier, é só usar o que já existe.
+(spec 2, `main.tsx`). No `web/`, o username aparece nos dois fluxos que já existem hoje
+(criar sala e virar host; entrar como viewer) — um campo pequeno a mais na tela de entrada,
+não um redesign. É intencionalmente pequeno o bastante pra não conflitar com "só o restyle
+desenha a UI nova de verdade": um `<input>` a mais numa tela que já existe é diferente de
+desenhar um botão/fluxo que não existe em lugar nenhum ainda (esse sim fica pro restyle, ver
+§1.3/§1.4).
 
 ---
 
@@ -373,4 +380,5 @@ app instalado, nada acontece e a página segue como viewer normal no navegador.
 Expulsar alguém da sala (só a coluna `owner_session_id` prepara o terreno). Restyle visual
 do `web/` (projeto separado). Otimização de layout do grid pra muitos streams. Contas de
 usuário reais — username continua por sessão de dispositivo. Deep link fora do Windows.
-Botão de compartilhar visível no `web/`.
+Botão de "virar apresentador" pra quem entrou como viewer no `web/`, sem nunca ter passado
+pelo fluxo de host — o fluxo de host que já existe continua funcionando normalmente.
