@@ -1,4 +1,5 @@
 import { genSlug, parseRoom, buildRTCConfiguration } from "./ice.js";
+import { resolveClientId } from "./client-id.js";
 import { Signaling } from "./signaling.js";
 import { PeerHub, RetryScheduler } from "./rtc.js";
 import { startCapture, switchVideoSource, getActiveStream, stopCapture, onCaptureEnded } from "./host.js";
@@ -24,7 +25,7 @@ function go(path: string, password?: string): void {
 
 function enterRoom(slug: string, initialPassword?: string): void {
   const tiles = app.querySelector<HTMLElement>("#tiles")!;
-  const signaling = new Signaling(location.origin);
+  const signaling = new Signaling(location.origin, resolveClientId());
 
   let selfIsHost = false;
   let hub: PeerHub | null = null;
@@ -38,9 +39,12 @@ function enterRoom(slug: string, initialPassword?: string): void {
   // isHost per peer currently in the room (excludes self) -- enough to
   // derive "how many viewers" without any extra server support.
   const peerRoles = new Map<string, boolean>();
-  // The host's peer id, if one is currently in the room -- lets a viewer's
-  // empty-state message say whether the host is even there to ask.
-  let hostId: string | null = null;
+  // Every presenter's peer id currently in the room -- a Set, not a single
+  // id, because a room can now have more than one (spec 2 §6.5: joining an
+  // existing room by link grants an extra presenter). Lets a viewer's
+  // empty-state message say whether *any* presenter is even there to ask,
+  // and lets manual retry renegotiate with all of them, not just one.
+  const hostIds = new Set<string>();
   // Viewer-only: whether a live track from the host is currently attached.
   let streaming = false;
 
@@ -49,10 +53,10 @@ function enterRoom(slug: string, initialPassword?: string): void {
     setViewerCount(app, otherViewers + (selfIsHost ? 0 : 1));
   };
 
-  const syncHostId = (): void => {
-    hostId = null;
+  const syncHostIds = (): void => {
+    hostIds.clear();
     for (const [id, isHost] of peerRoles) {
-      if (isHost) { hostId = id; break; }
+      if (isHost) hostIds.add(id);
     }
   };
 
@@ -65,13 +69,12 @@ function enterRoom(slug: string, initialPassword?: string): void {
       setEmptyState(app, null);
       return;
     }
-    const currentHostId = hostId;
     setEmptyState(
       app,
-      currentHostId
+      hostIds.size > 0
         ? "Ninguém está transmitindo no momento. Peça para o host compartilhar a tela."
         : "O host não está conectado à sala. Assim que ele entrar, a transmissão aparece aqui automaticamente.",
-      currentHostId ? () => reconnect(currentHostId) : undefined,
+      hostIds.size > 0 ? () => { for (const id of hostIds) reconnect(id); } : undefined,
     );
   };
 
@@ -207,7 +210,7 @@ function enterRoom(slug: string, initialPassword?: string): void {
     // carrying over stale state from before the (re)join.
     streaming = false;
     retryScheduler.clear();
-    syncHostId();
+    syncHostIds();
     updateEmptyState();
 
     if (!m.isHost) {
@@ -231,7 +234,7 @@ function enterRoom(slug: string, initialPassword?: string): void {
   signaling.on("peer-joined", (m: PeerInfo) => {
     peerRoles.set(m.id, m.isHost);
     updateViewerCount();
-    syncHostId();
+    syncHostIds();
     updateEmptyState();
     const s = getActiveStream();
     if (selfIsHost && s) void hub!.offer(m.id, s);
@@ -254,8 +257,8 @@ function enterRoom(slug: string, initialPassword?: string): void {
     hub?.close(m.id);
     retryScheduler.stop(m.id);
     ensureTile(tiles, m.id).remove();
-    if (m.id === hostId) streaming = false;
-    syncHostId();
+    if (hostIds.has(m.id)) streaming = false;
+    syncHostIds();
     updateEmptyState();
   });
 
