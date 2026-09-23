@@ -1,5 +1,5 @@
 // desktop/renderer/app/App.tsx
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { SetupView } from "../views/SetupView.js";
 import { LivePanel } from "../views/LivePanel.js";
@@ -18,6 +18,11 @@ export function App({
 }): JSX.Element {
   const state = useAppState(store);
   const switchInFlightRef = useRef(false);
+  const [deepLinkSlug, setDeepLinkSlug] = useState<string | undefined>(undefined);
+
+  useEffect(() => window.vsblDesktop.onDeepLinkRoom((slug) => {
+    if (store.getSnapshot().roomPhase === "not-in-room") setDeepLinkSlug(slug);
+  }), [store]);
 
   useEffect(() => {
     session.ensureLocalRoom();
@@ -143,7 +148,14 @@ export function App({
   }, [state.qualityId, state.fps, state.excludePid, state.alwaysOnTop, state.username]);
 
   if (state.roomPhase === "not-in-room" || state.roomPhase === "joining") {
-    return <SetupView store={store} mode="entry" onSubmitEntry={(u, slug, pw) => void handleEnterRoom(u, slug, pw)} />;
+    return (
+      <SetupView
+        store={store}
+        mode="entry"
+        onSubmitEntry={(u, slug, pw) => void handleEnterRoom(u, slug, pw)}
+        initialJoinSlug={deepLinkSlug}
+      />
+    );
   }
   if (state.sharingPhase === "switching") {
     return (

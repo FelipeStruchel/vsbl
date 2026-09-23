@@ -1,5 +1,5 @@
 // desktop/renderer/views/SetupView.tsx
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { RoomChip } from "./RoomChip.js";
 import { SourcePicker } from "./SourcePicker.js";
@@ -29,6 +29,7 @@ export function SetupView({
   onSubmitSource,
   onCancel,
   submitLabel,
+  initialJoinSlug,
 }: {
   store: Store;
   mode: "entry" | "pick-source";
@@ -42,12 +43,22 @@ export function SetupView({
   onSubmitSource?: () => void;
   onCancel?: () => void;
   submitLabel?: string;
+  /** Pre-fills the "join by link" tab, e.g. from a vsbl:// deep link that
+   * opened the app -- only meaningful in "entry" mode. */
+  initialJoinSlug?: string;
 }): JSX.Element {
   const state = useAppState(store);
-  const [entryTab, setEntryTab] = useState<"create" | "join">("create");
-  const [joinInput, setJoinInput] = useState("");
+  const [entryTab, setEntryTab] = useState<"create" | "join">(initialJoinSlug ? "join" : "create");
+  const [joinInput, setJoinInput] = useState(initialJoinSlug ?? "");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    if (initialJoinSlug) {
+      setEntryTab("join");
+      setJoinInput(initialJoinSlug);
+    }
+  }, [initialJoinSlug]);
 
   if (mode === "entry") {
     const isJoin = entryTab === "join";

@@ -14,6 +14,11 @@ contextBridge.exposeInMainWorld('vsblDesktop', {
     ipcRenderer.on('hotkey:stop', listener);
     return () => ipcRenderer.removeListener('hotkey:stop', listener);
   },
+  onDeepLinkRoom: (cb) => {
+    const listener = (_event, slug) => cb(slug);
+    ipcRenderer.on('deep-link:room', listener);
+    return () => ipcRenderer.removeListener('deep-link:room', listener);
+  },
   setAlwaysOnTop: (value) => ipcRenderer.invoke('window:set-always-on-top', value),
 
   setWindowMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),

@@ -56,6 +56,12 @@ describe("SetupView -- entry mode", () => {
     render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} />);
     expect(screen.queryByText("Tela inteira")).not.toBeInTheDocument();
   });
+
+  it("pre-fills the join tab and slug when given an initialJoinSlug", () => {
+    const store = createStore();
+    render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} initialJoinSlug="abcdefghijkl" />);
+    expect(screen.getByLabelText(/link ou código/i)).toHaveValue("abcdefghijkl");
+  });
 });
 
 describe("SetupView -- pick-source mode", () => {

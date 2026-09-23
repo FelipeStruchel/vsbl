@@ -42,6 +42,7 @@ beforeEach(() => {
     reportShareFailed: vi.fn(),
     notifyPhaseChanged: vi.fn(),
     onStopHotkey: vi.fn(() => () => {}),
+    onDeepLinkRoom: vi.fn(() => () => {}),
     setPrefs: vi.fn().mockResolvedValue({}),
   };
 });
@@ -74,6 +75,26 @@ describe("App", () => {
     await waitFor(() => expect(store.getSnapshot().error).toBe("Nenhuma sala com esse link foi encontrada."));
     expect(store.getSnapshot().roomPhase).toBe("not-in-room");
     expect(session.joinRoom).toHaveBeenCalledWith("abcdefghijkl", undefined, "", true);
+  });
+
+  it("pre-fills the entry screen's join field when a deep link arrives", async () => {
+    let deepLinkCb: ((slug: string) => void) | null = null;
+    (window as any).vsblDesktop.onDeepLinkRoom = vi.fn((cb: (slug: string) => void) => {
+      deepLinkCb = cb;
+      return () => {};
+    });
+    const store = createStore();
+    const session = fakeSession();
+    const capture = fakeCapture();
+    render(<App store={store} session={session} capture={capture} />);
+
+    expect(deepLinkCb).not.toBeNull();
+    // Same reasoning as the act() note above: this fires a state update (and
+    // a downstream useEffect in SetupView) from outside any React-managed
+    // event, so it isn't guaranteed to have flushed by the next line
+    // without act().
+    act(() => deepLinkCb!("abcdefghijkl"));
+    expect(screen.getByLabelText(/link ou código/i)).toHaveValue("abcdefghijkl");
   });
 
   it("Compartilhar tela from the room shows the source picker, then starts sharing and goes compact", async () => {
