@@ -1,9 +1,12 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server as HttpServer } from "node:http";
 import { io as ioc, type Socket } from "socket.io-client";
 import { createApp } from "../src/app.js";
+import { migrate } from "../src/db.js";
+import { getTestPool, resetDb } from "./db-test-helper.js";
 
+const pool = getTestPool();
 let httpServer: HttpServer;
 let url: string;
 const clients: Socket[] = [];
@@ -17,8 +20,13 @@ function once<T>(s: Socket, ev: string): Promise<T> {
   return new Promise((resolve) => s.once(ev, resolve as (v: unknown) => void));
 }
 
+beforeAll(async () => {
+  await migrate(pool);
+});
+
 beforeEach(async () => {
-  ({ httpServer } = createApp({ turnSecret: "s", turnHost: "turn.example", turnTtlSeconds: 100 }));
+  await resetDb(pool);
+  ({ httpServer } = createApp({ turnSecret: "s", turnHost: "turn.example", turnTtlSeconds: 100, pool }));
   await new Promise<void>((r) => httpServer.listen(0, r));
   url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 });
@@ -164,13 +172,18 @@ describe("signaling server", () => {
     expect(bj.peers).toEqual([]);
     expect((await left).id).toBe(bId);
 
-    // empty room-one out, then a fresh joiner must own it and see nobody
+    // room-one is now empty, but spec 2's persisted rooms don't reset
+    // instantly (§4.2: an empty room keeps existing through its 5-minute
+    // grace period, precisely so a random new joiner can't become host by
+    // accident the moment everyone happens to step out) -- so a fresh
+    // anonymous joiner lands as a viewer of the still-existing room, not
+    // as a new host of a freshly recreated one.
     a.emit("join-room", { slug: "room-three" });
     await once(a, "room-joined");
     const c = await connect();
     c.emit("join-room", { slug: "room-one" });
     const cj = await once<any>(c, "room-joined");
-    expect(cj.isHost).toBe(true);
+    expect(cj.isHost).toBe(false);
     expect(cj.peers).toEqual([]);
   });
 
@@ -210,5 +223,75 @@ describe("signaling server", () => {
     expect(bj.peers.map((p: any) => p.id)).toEqual([aj.selfId]);
     await new Promise((r) => setTimeout(r, 50));
     expect(reannounced).toBe(false);
+  });
+
+  it("a session's presenter status survives a signaling process restart (new createApp, same pool)", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    await once(a, "room-joined");
+    a.disconnect();
+    await new Promise((r) => setTimeout(r, 50));
+    await new Promise<void>((r) => httpServer.close(() => r()));
+
+    // A fresh createApp() against the same pool simulates a signaling
+    // container restart -- nothing about the process surviving matters,
+    // only that the DB persisted the presenter grant.
+    ({ httpServer } = createApp({ turnSecret: "s", turnHost: "turn.example", turnTtlSeconds: 100, pool }));
+    await new Promise<void>((r) => httpServer.listen(0, r));
+    url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
+
+    const aReconnected = await connect();
+    aReconnected.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    const aj = await once<any>(aReconnected, "room-joined");
+    expect(aj.isHost).toBe(true);
+  });
+
+  it("a leaving room is removed only once the reaper's TTL has actually elapsed", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    await once(a, "room-joined");
+    a.disconnect();
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Backdate empty_since past the 5-minute TTL, as if the room had really
+    // been empty that long, then run the exact deletion query the reaper
+    // uses (see src/reaper.ts) once, directly -- no need to wait 5 real
+    // minutes or start a live reaper interval to prove this contract.
+    await pool.query("UPDATE rooms SET empty_since = now() - interval '6 minutes' WHERE slug = $1", ["game-room"]);
+    await pool.query(
+      "DELETE FROM rooms WHERE empty_since IS NOT NULL AND empty_since < now() - interval '5 minutes'",
+    );
+
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room", clientId: "host-client" }); // same clientId as before
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(true); // new room, first joiner -- not "reconnected" to the old one
+    expect(bj.peers).toEqual([]);
+  });
+
+  it("a second connection joining an existing room with asPresenter becomes a presenter too", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    const aj = await once<any>(a, "room-joined");
+    expect(aj.isHost).toBe(true);
+
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room", clientId: "second-presenter", asPresenter: true });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(true);
+
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM room_presenters");
+    expect(rows[0].n).toBe(2);
+  });
+
+  it("a plain web viewer (no asPresenter) joining an existing room never becomes a presenter", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    await once(a, "room-joined");
+
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room", clientId: "viewer-client" }); // no asPresenter, like web/
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.isHost).toBe(false);
   });
 });
