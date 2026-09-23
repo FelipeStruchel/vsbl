@@ -40,6 +40,7 @@ declare global {
       setPrefs(patch: DesktopPrefs): Promise<DesktopPrefs>;
       notifyPhaseChanged(phase: string): void;
       onStopHotkey(cb: () => void): () => void;
+      setAlwaysOnTop(value: boolean): Promise<boolean>;
       startAudioCapture(pid: number, exclude: boolean): void;
       stopAudioCapture(): void;
       onAudioEvent(

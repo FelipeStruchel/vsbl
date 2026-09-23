@@ -1,5 +1,5 @@
 // desktop/renderer/views/LivePanel.tsx
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { StatusChip } from "./StatusChip.js";
 import { RoomChip } from "./RoomChip.js";
@@ -38,6 +38,12 @@ export function LivePanel({
     videoRef.current.srcObject = capture.getActiveStream();
   }, [expanded, capture]);
 
+  const handleToggleAlwaysOnTop = useCallback(async () => {
+    const next = !store.getSnapshot().alwaysOnTop;
+    await window.vsblDesktop.setAlwaysOnTop(next);
+    store.patch({ alwaysOnTop: next });
+  }, [store]);
+
   const viewerCount = state.viewers.size;
   const worst = worstViewerHealth(state.viewers);
   const muted = state.audio.status === "muted";
@@ -66,6 +72,15 @@ export function LivePanel({
           </button>
           <button type="button" id="stop-share-btn" onClick={onParar}>
             Parar
+          </button>
+          <button
+            type="button"
+            id="always-on-top-btn"
+            onClick={() => void handleToggleAlwaysOnTop()}
+            aria-pressed={state.alwaysOnTop}
+            aria-label={state.alwaysOnTop ? "desativar sempre no topo" : "sempre no topo"}
+          >
+            📌
           </button>
           <button
             type="button"

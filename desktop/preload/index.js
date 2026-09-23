@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('vsblDesktop', {
     ipcRenderer.on('hotkey:stop', listener);
     return () => ipcRenderer.removeListener('hotkey:stop', listener);
   },
+  setAlwaysOnTop: (value) => ipcRenderer.invoke('window:set-always-on-top', value),
 
   setWindowMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
   onVisibilityChange: (cb) => {

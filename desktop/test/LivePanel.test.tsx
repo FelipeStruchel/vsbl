@@ -1,6 +1,6 @@
 // desktop/test/LivePanel.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { createStore } from "../renderer/state/store.js";
 import { LivePanel } from "../renderer/views/LivePanel.js";
 import type { CaptureApi } from "../renderer/services/capture.js";
@@ -11,6 +11,7 @@ beforeEach(() => {
   (window as any).vsblDesktop = {
     copyToClipboard: vi.fn(),
     onVisibilityChange: vi.fn(() => () => {}),
+    setAlwaysOnTop: vi.fn().mockResolvedValue(true),
   };
 });
 
@@ -77,5 +78,14 @@ describe("LivePanel", () => {
     );
     fireEvent.click(screen.getByLabelText("silenciar áudio"));
     expect(setMuted).toHaveBeenCalledWith(true);
+  });
+
+  it("toggles always-on-top through the main process and the store", async () => {
+    const store = createStore();
+    store.patch({ mode: "compact" });
+    render(<LivePanel store={store} capture={fakeCapture()} onTrocarTela={() => {}} onParar={() => {}} onToggleExpand={() => {}} />);
+    fireEvent.click(screen.getByLabelText("sempre no topo"));
+    await waitFor(() => expect(store.getSnapshot().alwaysOnTop).toBe(true));
+    expect(window.vsblDesktop.setAlwaysOnTop).toHaveBeenCalledWith(true);
   });
 });

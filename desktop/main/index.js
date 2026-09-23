@@ -108,11 +108,19 @@ ipcMain.handle('window:set-mode', (event, mode) => {
   return applyWindowMode(win, mode);
 });
 
+ipcMain.handle('window:set-always-on-top', (event, value) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win) win.setAlwaysOnTop(!!value);
+  return !!value;
+});
+
 function createWindow() {
   // Removes the default File/Edit/View/Window/Help menu bar -- this app has
   // no use for it (no text editing, no window-menu commands) and it just
   // adds visual clutter above the picker/sharing UI.
   Menu.setApplicationMenu(null);
+
+  const prefs = readPrefsSync();
 
   const win = new BrowserWindow({
     width: 1000,
@@ -120,6 +128,7 @@ function createWindow() {
     minWidth: 860,
     minHeight: 560,
     show: !isHarnessMode,
+    alwaysOnTop: prefs.alwaysOnTop === true,
     // The packaged .exe has the icon embedded via electron-builder's win.icon
     // config, but the *running window's* taskbar/Alt+Tab icon is a separate
     // runtime property Electron doesn't infer from that automatically --
