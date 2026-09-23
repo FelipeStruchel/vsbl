@@ -42,6 +42,58 @@ if (isHarnessMode) {
   app.setPath('userData', path.join(os.tmpdir(), 'vsbl-desktop-test-' + Date.now()));
 }
 
+// Registers this app as the OS handler for vsbl:// links (Windows registry
+// entry). process.defaultApp is true when running unpackaged via
+// `electron .` -- Electron's own recommended pattern for that case is to
+// pass the real launch command explicitly, since the "app" the OS would
+// otherwise register is the generic electron.exe wrapper, not this project.
+// Skipped in harness mode so repeated automated test runs don't keep
+// rewriting the real Windows registry entry.
+if (!isHarnessMode) {
+  if (process.defaultApp) {
+    if (process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient('vsbl', process.execPath, [path.resolve(process.argv[1])]);
+    }
+  } else {
+    app.setAsDefaultProtocolClient('vsbl');
+  }
+}
+
+// Only one running instance handles vsbl:// links -- a second launch (e.g.
+// clicking another room link while the app is already open) hands its
+// argv to the first instance via 'second-instance' instead of opening a
+// redundant window.
+const gotSingleInstanceLock = isHarnessMode || app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+}
+
+let pendingDeepLinkSlug = null;
+
+function parseDeepLinkSlug(arg) {
+  const match = typeof arg === 'string' && arg.match(/^vsbl:\/\/room\/([a-z0-9-]{6,64})\/?$/);
+  return match ? match[1] : null;
+}
+
+function handleDeepLinkArgv(argv, win) {
+  const slug = argv.map(parseDeepLinkSlug).find((s) => s !== null);
+  if (!slug || !win) return;
+  if (win.webContents.isLoadingMainFrame()) {
+    pendingDeepLinkSlug = slug;
+  } else {
+    win.webContents.send('deep-link:room', slug);
+  }
+}
+
+app.on('second-instance', (_event, argv) => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+  handleDeepLinkArgv(argv, win);
+});
+
 // Three fixed window presets (spec §4.2). "setup" restores whatever size
 // the user last resized it to there (savedSetupBounds); "compact" and
 // "expanded" are fixed. Background throttling is tied to the same
@@ -271,6 +323,14 @@ ipcMain.on('share:failed', (_event, message) => {
 
 app.whenReady().then(() => {
   const win = createWindow();
+
+  pendingDeepLinkSlug = process.argv.map(parseDeepLinkSlug).find((s) => s !== null) ?? null;
+  win.webContents.once('did-finish-load', () => {
+    if (pendingDeepLinkSlug) {
+      win.webContents.send('deep-link:room', pendingDeepLinkSlug);
+      pendingDeepLinkSlug = null;
+    }
+  });
 
   const args = process.argv.slice(2);
 
