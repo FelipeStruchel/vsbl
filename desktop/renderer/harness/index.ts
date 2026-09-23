@@ -179,7 +179,7 @@ export function setupHarness(store: Store, session: SessionApi, capture: Capture
 
   (window as any).__vsblRtc = {
     joinRoom: (slug: string, password?: string) => session.joinRoom(slug, password),
-    offerStreamToAllPeers: (stream: MediaStream) => session.offerStreamToAllPeers(stream),
+    startSharing: (stream: MediaStream) => session.startSharing(stream),
     replaceVideoTrack: (track: MediaStreamTrack) => session.replaceVideoTrack(track),
     stopSharing: () => session.stopSharing(),
     leaveRoom: () => session.leaveRoom(),

@@ -25,42 +25,44 @@ export interface RoomReadyInfo {
 
 export interface SessionApi {
   /** Generates a local slug (idempotent) and reflects its name/color into
-   * the store, without connecting to anything -- spec §4.3: the room name
-   * shows in the setup view before "Ir ao vivo" is clicked. */
+   * the store, without connecting to anything -- the room name shows in
+   * the setup view before "Ir ao vivo" is clicked. */
   ensureLocalRoom(): string;
   /** Connects and joins an explicit slug (creating the room if it's new),
-   * resolving once room-joined confirms. Rejects after JOIN_TIMEOUT_MS,
-   * on error-msg, or (when expectExisting is true) if the server reports
-   * the room was just created -- meaning no room with that slug existed,
-   * so this wasn't really a join at all (spec 2 §6.5's join-by-link flow
-   * sets this to distinguish "joined an existing room" from "typo'd a
-   * link and silently created an empty one"). Exposed mainly for the
-   * --verify-e2e harness (Task 21) and the "Entrar com um link" UI
-   * (Task 13); the "Ir ao vivo"-from-scratch flow uses connect() below
-   * instead, which never sets expectExisting (creating a room IS the
-   * point there). */
-  joinRoom(slug: string, password?: string, asPresenter?: boolean, expectExisting?: boolean): Promise<RoomReadyInfo>;
+   * resolving once room-joined confirms. Rejects after JOIN_TIMEOUT_MS, on
+   * error-msg, or (when expectExisting is true) if the server reports the
+   * room was just created -- meaning no room with that slug existed, so
+   * this wasn't really a join at all ("Entrar com um link" sets this to
+   * distinguish "joined an existing room" from "typo'd a link and silently
+   * created an empty one"). */
+  joinRoom(slug: string, password?: string, username?: string, expectExisting?: boolean): Promise<RoomReadyInfo>;
   /** connect() is joinRoom() under ensureLocalRoom()'s locally-generated
-   * slug -- what the real "Ir ao vivo" flow (Task 19) calls. */
-  connect(password?: string): Promise<RoomReadyInfo>;
-  offerStreamToAllPeers(stream: MediaStream): void;
-  replaceVideoTrack(track: MediaStreamTrack): Promise<void>;
+   * slug -- what "Ir ao vivo" calls when creating a fresh room. */
+  connect(password?: string, username?: string): Promise<RoomReadyInfo>;
+  /** Announces this peer is presenting now (spec 3 §2/§3: a live toggle,
+   * not a join-time role) and offers the given stream to every peer
+   * currently in the room. */
+  startSharing(stream: MediaStream): void;
+  /** Announces this peer stopped presenting. Does NOT leave the room and
+   * does NOT close any peer connection -- a connection that's also
+   * carrying an inbound stream from someone else must survive this. */
   stopSharing(): void;
+  replaceVideoTrack(track: MediaStreamTrack): Promise<void>;
   leaveRoom(): void;
 }
 
 export function createSession(store: Store, clientId: string): SessionApi {
   let signaling: Signaling | null = null;
   let hub: PeerHub | null = null;
-  let selfIsHost = false;
   let currentStream: MediaStream | null = null;
   let currentSlug: string | null = null;
   let currentPassword: string | undefined;
-  const peerRoles = new Map<string, boolean>();
+  let selfSharing = false;
 
   function reconnect(peerId: string): void {
     hub?.reset(peerId);
-    if (currentStream) void hub?.offer(peerId, currentStream);
+    if (currentStream && selfSharing) void hub?.offer(peerId, currentStream);
+    else signaling?.signal(peerId, { renegotiate: true });
   }
   const retryScheduler = new RetryScheduler(reconnect);
 
@@ -81,15 +83,17 @@ export function createSession(store: Store, clientId: string): SessionApi {
 
   function makeHub(iceServers: IceServer[]): PeerHub {
     return new PeerHub(buildRTCConfiguration(iceServers), (to, data) => signaling!.signal(to, data), {
-      onTrack: (peerId) => {
-        // The desktop app is host-only in this change's scope; it never
-        // expects an inbound media track from a viewer.
-        console.warn("[rtc] unexpected inbound track from", peerId);
+      onTrack: (peerId, stream) => {
+        // This peer is now known to be sending a real stream -- render it.
+        // `sharing: true` here is a safety net in case the track somehow
+        // arrives before the peer-sharing announcement is processed; the
+        // normal path already sets it from that event.
+        store.updatePeer(peerId, { stream, sharing: true });
       },
       onState: (peerId, state) => {
-        const existing = store.getSnapshot().viewers.get(peerId);
+        const existing = store.getSnapshot().peers.get(peerId);
         const metrics = existing?.metrics ?? { rttMs: null, fps: null, limitation: null };
-        store.updateViewer(peerId, {
+        store.updatePeer(peerId, {
           state,
           metrics,
           health: viewerHealth({
@@ -108,13 +112,16 @@ export function createSession(store: Store, clientId: string): SessionApi {
         // those are ordinary steps on the way to "connected", not a lost
         // connection.
         if (state !== "disconnected" && state !== "failed" && state !== "closed") return;
+        // A genuinely broken connection is useless in either direction --
+        // close and retry regardless of who was sending what over it.
+        store.updatePeer(peerId, { stream: null });
         hub?.close(peerId);
         retryScheduler.lost(peerId);
       },
       onMetrics: (peerId, metrics) => {
         if (!windowVisible) return;
-        const state = store.getSnapshot().viewers.get(peerId)?.state ?? "new";
-        store.updateViewer(peerId, {
+        const state = store.getSnapshot().peers.get(peerId)?.state ?? "new";
+        store.updatePeer(peerId, {
           metrics,
           health: viewerHealth({
             state,
@@ -128,24 +135,7 @@ export function createSession(store: Store, clientId: string): SessionApi {
     });
   }
 
-  /** peerRoles is the source of truth for who's in the room; store.viewers
-   * mirrors the non-host subset of it (a peer with no RTCPeerConnection yet
-   * still needs to count and show up as "connecting"). */
-  function syncViewers(): void {
-    for (const [id, isHost] of peerRoles) {
-      if (!isHost && !store.getSnapshot().viewers.has(id)) {
-        store.updateViewer(id, { state: "new", health: "connecting" });
-      }
-    }
-    for (const id of store.getSnapshot().viewers.keys()) {
-      if (!peerRoles.has(id)) store.removeViewer(id);
-    }
-  }
-
   function roomUrl(slug: string, password?: string): string {
-    // Password travels in the hash fragment, not a query string -- same
-    // convention as web/'s own "Criar sala" link: fragments never reach the
-    // server (no access-log leak) and are stripped from Referer headers.
     return password
       ? `${ROOM_BASE_URL}/room/${slug}#pwd=${encodeURIComponent(password)}`
       : `${ROOM_BASE_URL}/room/${slug}`;
@@ -160,7 +150,12 @@ export function createSession(store: Store, clientId: string): SessionApi {
     return currentSlug;
   }
 
-  function joinRoom(slug: string, password?: string, asPresenter = true, expectExisting = false): Promise<RoomReadyInfo> {
+  function joinRoom(
+    slug: string,
+    password?: string,
+    username?: string,
+    expectExisting = false,
+  ): Promise<RoomReadyInfo> {
     currentSlug = slug;
     const identity = roomIdentity(slug);
     store.patch({ slug, roomName: identity.name });
@@ -191,18 +186,17 @@ export function createSession(store: Store, clientId: string): SessionApi {
           }
           return;
         }
-        selfIsHost = m.isHost;
         hub?.closeAll();
         retryScheduler.clear();
-        store.clearViewers();
+        store.clearPeers();
         hub = makeHub(m.iceServers);
-        if (selfIsHost && currentStream) {
+        for (const p of m.peers) {
+          store.updatePeer(p.id, { isOwner: p.isOwner, sharing: p.sharing, username: p.username });
+        }
+        if (selfSharing && currentStream) {
           for (const p of m.peers) void hub.offer(p.id, currentStream);
         }
-        peerRoles.clear();
-        for (const p of m.peers) peerRoles.set(p.id, p.isHost);
-        syncViewers();
-        store.patch({ connection: "online", url: roomUrl(slug, currentPassword) });
+        store.patch({ connection: "online", url: roomUrl(slug, currentPassword), isOwner: m.isOwner, username: m.username });
         if (!settled) {
           settled = true;
           clearTimeout(timeout);
@@ -212,18 +206,31 @@ export function createSession(store: Store, clientId: string): SessionApi {
 
       s.on("peer-joined", (m: PeerInfo) => {
         if (signaling !== s) return;
-        peerRoles.set(m.id, m.isHost);
-        syncViewers();
-        if (selfIsHost && currentStream) void hub?.offer(m.id, currentStream);
+        store.updatePeer(m.id, { isOwner: m.isOwner, sharing: m.sharing, username: m.username });
+        if (selfSharing && currentStream) void hub?.offer(m.id, currentStream);
+      });
+
+      s.on("peer-sharing", (m) => {
+        if (signaling !== s) return;
+        store.updatePeer(m.id, { sharing: true });
+        // The sharer offers to everyone already in the room from their
+        // side; this client just waits for that offer via signal/onTrack.
+      });
+
+      s.on("peer-stopped-sharing", (m) => {
+        if (signaling !== s) return;
+        // Clears the tile without touching the underlying connection --
+        // see this task's header note on why closing here would be wrong.
+        store.updatePeer(m.id, { sharing: false, stream: null });
       });
 
       s.on("signal", (m) => {
         if (signaling !== s) return;
         const data = m.data as any;
-        // A viewer whose connection dropped asks to renegotiate.
-        if (data?.renegotiate && selfIsHost) {
+        // A peer whose connection to me dropped asks to renegotiate.
+        if (data?.renegotiate && selfSharing && currentStream) {
           hub?.reset(m.from);
-          if (currentStream) void hub?.offer(m.from, currentStream);
+          void hub?.offer(m.from, currentStream);
           return;
         }
         void hub?.accept(m.from, data);
@@ -231,8 +238,7 @@ export function createSession(store: Store, clientId: string): SessionApi {
 
       s.on("peer-left", (m) => {
         if (signaling !== s) return;
-        peerRoles.delete(m.id);
-        syncViewers();
+        store.removePeer(m.id);
         hub?.close(m.id);
         retryScheduler.stop(m.id);
       });
@@ -249,10 +255,7 @@ export function createSession(store: Store, clientId: string): SessionApi {
         }
       });
 
-      // s.joinRoom is Signaling's own wire-level "join-room" emit (web/src/
-      // signaling.ts) -- an unrelated same-named method on a different
-      // object from this file's own joinRoom() above.
-      s.onConnect(() => s.joinRoom(slug, currentPassword, asPresenter));
+      s.onConnect(() => s.joinRoom(slug, currentPassword, username));
       s.onReconnect(() => store.patch({ connection: "online" }));
       s.onDisconnect(() => store.patch({ connection: "reconnecting" }));
       s.onConnectError(() => store.patch({ connection: "reconnecting" }));
@@ -260,11 +263,11 @@ export function createSession(store: Store, clientId: string): SessionApi {
     });
   }
 
-  function offerStreamToAllPeers(stream: MediaStream): void {
+  function startSharing(stream: MediaStream): void {
     currentStream = stream;
-    if (selfIsHost) {
-      for (const id of peerRoles.keys()) void hub?.offer(id, stream);
-    }
+    selfSharing = true;
+    signaling?.startSharing();
+    for (const id of store.getSnapshot().peers.keys()) void hub?.offer(id, stream);
   }
 
   async function replaceVideoTrack(newTrack: MediaStreamTrack): Promise<void> {
@@ -278,27 +281,30 @@ export function createSession(store: Store, clientId: string): SessionApi {
   }
 
   function stopSharing(): void {
-    hub?.closeAll();
-    retryScheduler.clear();
-    store.clearViewers();
+    signaling?.stopSharing();
+    selfSharing = false;
     currentStream = null;
+    // Deliberately does not touch `hub` -- a connection to a peer who is
+    // also sending *me* a stream must survive this (see this task's header
+    // note). Connections are only closed at room-level boundaries.
   }
 
   function leaveRoom(): void {
     hub?.closeAll();
     retryScheduler.clear();
-    store.clearViewers();
+    store.clearPeers();
     hub = null;
     signaling?.disconnect();
     signaling = null;
     currentStream = null;
     currentSlug = null;
-    store.patch({ slug: null, roomName: null, url: null, connection: "offline" });
+    selfSharing = false;
+    store.patch({ slug: null, roomName: null, url: null, connection: "offline", isOwner: false });
   }
 
-  function connect(password?: string): Promise<RoomReadyInfo> {
-    return joinRoom(ensureLocalRoom(), password);
+  function connect(password?: string, username?: string): Promise<RoomReadyInfo> {
+    return joinRoom(ensureLocalRoom(), password, username);
   }
 
-  return { ensureLocalRoom, joinRoom, connect, offerStreamToAllPeers, replaceVideoTrack, stopSharing, leaveRoom };
+  return { ensureLocalRoom, joinRoom, connect, startSharing, stopSharing, replaceVideoTrack, leaveRoom };
 }
