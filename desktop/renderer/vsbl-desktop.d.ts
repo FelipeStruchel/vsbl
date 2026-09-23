@@ -24,11 +24,20 @@ declare global {
     supported: boolean;
     reason: string | null;
   }
+  interface DesktopPrefs {
+    qualityId?: string;
+    fps?: number;
+    excludePid?: number | null;
+    alwaysOnTop?: boolean;
+  }
   interface Window {
     vsblDesktop: {
       listSources(): Promise<DesktopSource[]>;
       listCommsApps(): Promise<CommsApp[]>;
       checkPlatformSupported(): Promise<PlatformCheckResult>;
+      getSessionToken(): Promise<string>;
+      getPrefs(): Promise<DesktopPrefs>;
+      setPrefs(patch: DesktopPrefs): Promise<DesktopPrefs>;
       startAudioCapture(pid: number, exclude: boolean): void;
       stopAudioCapture(): void;
       onAudioEvent(

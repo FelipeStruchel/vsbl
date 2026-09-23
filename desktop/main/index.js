@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, desktopCapturer, Menu, clipboard, screen } 
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const { autoUpdater } = require('electron-updater');
 const native = require('../native/index.js');
 const { checkPlatformSupported } = require('./platform-check');
@@ -146,6 +147,37 @@ ipcMain.on('audio:start', (event, pid, exclude) => {
 
 ipcMain.on('audio:stop', () => {
   native.stopAudioCapture();
+});
+
+const SESSION_FILE = path.join(app.getPath('userData'), 'session.json');
+const PREFS_FILE = path.join(app.getPath('userData'), 'prefs.json');
+
+ipcMain.handle('session:get-token', () => {
+  try {
+    const { token } = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf-8'));
+    if (typeof token === 'string' && token) return token;
+  } catch {
+    // File doesn't exist yet, or is corrupted -- generate a fresh one.
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  fs.writeFileSync(SESSION_FILE, JSON.stringify({ token }));
+  return token;
+});
+
+function readPrefsSync() {
+  try {
+    return JSON.parse(fs.readFileSync(PREFS_FILE, 'utf-8'));
+  } catch {
+    return {};
+  }
+}
+
+ipcMain.handle('prefs:get', () => readPrefsSync());
+
+ipcMain.handle('prefs:set', (_event, patch) => {
+  const next = { ...readPrefsSync(), ...patch };
+  fs.writeFileSync(PREFS_FILE, JSON.stringify(next));
+  return next;
 });
 
 ipcMain.handle('save:file', (_event, filePath, arrayBuffer) => {

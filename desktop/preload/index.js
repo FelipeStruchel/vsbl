@@ -5,6 +5,10 @@ contextBridge.exposeInMainWorld('vsblDesktop', {
   listCommsApps: () => ipcRenderer.invoke('commsapps:list'),
   checkPlatformSupported: () => ipcRenderer.invoke('platform:check'),
 
+  getSessionToken: () => ipcRenderer.invoke('session:get-token'),
+  getPrefs: () => ipcRenderer.invoke('prefs:get'),
+  setPrefs: (patch) => ipcRenderer.invoke('prefs:set', patch),
+
   setWindowMode: (mode) => ipcRenderer.invoke('window:set-mode', mode),
   onVisibilityChange: (cb) => {
     const listener = (_event, visible) => cb(visible);
