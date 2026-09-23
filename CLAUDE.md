@@ -1,0 +1,74 @@
+# vsbl
+
+Compartilhamento de tela P2P de baixa latência ("vsbl" = "visible", abreviação sem vogais).
+Um host compartilha tela + áudio do sistema; um ou mais viewers assistem — hoje o host é o
+app desktop (Windows) ou o navegador, o viewer é sempre navegador. Mídia trafega direto
+entre peers (WebRTC); a VPS só faz sinalização e relay de TURN quando P2P direto falha.
+
+Roadmap e ideias em andamento: `docs/ROADMAP.md`. Specs de design por feature:
+`docs/superpowers/specs/`. Planos de implementação: `docs/superpowers/plans/`.
+
+## Estrutura
+
+```
+web/          app do navegador (host + viewer) — Vite, TypeScript puro, Vitest
+desktop/      app nativo Windows (host) — Electron, React 19, esbuild
+signaling/    servidor de sinalização — Node, TypeScript, Socket.IO
+coturn/       config do TURN/STUN (coturn)
+caddy/        reverse proxy / TLS / serve o web build
+docs/         specs, planos, roadmap, DEPLOY.md
+```
+
+`desktop/` importa `web/src/{signaling,rtc,ice,protocol,quality,brand}.ts` por caminho
+relativo, sem duplicar — qualquer mudança em `web/src/rtc.ts` (a classe `PeerHub`, usada
+por sinalização de ambos os apps) afeta os dois apps. Confira os dois lados antes de mexer
+lá.
+
+## Stack por subprojeto
+
+- **web**: Vite 8, TypeScript puro (sem framework), Vitest 4. `npm run dev` / `build` /
+  `test`.
+- **desktop**: Electron 33, React 19 (`"jsx": "react-jsx"`), esbuild 0.24 (bundle único,
+  `--jsx=automatic`, CSS importada de dentro do JS/TS vira `main.css` separado), Vitest 4 +
+  jsdom + `@testing-library/react` + `@testing-library/jest-dom` (via `test/setup.ts`,
+  projeto não usa `test.globals` do vitest — precisa de `afterEach(cleanup)` explícito).
+  `electron-builder` (NSIS) + `electron-updater` (provider genérico self-hosted, aponta
+  pro `/download/` que a própria VPS já serve).
+- **signaling**: Node 24, TypeScript, Socket.IO 4.8, Vitest.
+- **infra**: Docker Compose (`caddy` + `signaling` + `coturn`), sem Kubernetes nem nada
+  além disso.
+
+## Convenções e armadilhas já mapeadas
+
+- **Git**: commits diretos em `master`, sem branch de feature, sem PR (sem remoto
+  configurado pra dar push). Isso é intencional pro estágio atual do projeto, não um
+  descuido — mas sempre `git status`/revisar antes de qualquer coisa destrutiva.
+- **`node_modules/.bin/*` sem bit de execução**: instalação nesse ambiente historicamente
+  vem sem `+x` em binários (não só `.bin/`, também `.node` e outros executáveis nativos
+  espalhados pela árvore). Se `npm run typecheck`/`tsc`/`electron-builder` etc. falharem
+  com "Permission denied", é isso — `chmod +x` resolve, não é bug de código.
+- **`node_modules` não é multi-plataforma**: se o mesmo `node_modules` for usado tanto de
+  dentro do WSL (Linux) quanto do Windows nativo (ex: `desktop/` compartilhado via
+  `\\wsl$\...`), pacotes com binário nativo (esbuild, resvg-js, lightningcss, etc.) baixam
+  a versão da plataforma de quem rodou `npm install` por último. Trocar de lado sem
+  reinstalar quebra com erro claro do esbuild explicando exatamente isso — `rm -rf
+  node_modules && npm install` do lado que vai rodar resolve, mas quebra o outro lado até
+  reinstalar de novo lá.
+- **Empacotar o instalador Windows (`npm run dist` em `desktop/`) precisa rodar em Windows
+  de verdade**, não WSL puro (o passo de assinatura/NSIS do `electron-builder` exige Wine
+  no Linux). Fluxo que já funcionou: do PowerShell, `net use Z: \\wsl$\<distro>\home\...`
+  (ou `pushd` no `cmd.exe`, que mapeia sozinho sem pedir credencial) — `npm run dist`
+  direto por caminho UNC falha (`cmd.exe` não aceita UNC como diretório atual).
+  `desktop/node_modules/.bin/tsc` sem `+x` funciona via `node node_modules/typescript/bin/tsc
+  --noEmit` como alternativa dentro do WSL.
+- **Identidade visual**: tokens compartilhados em `web/src/brand/tokens.css` (paleta "cada
+  sala tem uma cor" — 5 cores fixas, nome de sala derivado por hash do slug em
+  `web/src/brand/room-identity.ts`). Ícone gerado a partir de um SVG mestre
+  (`web/src/brand/icon/vsbl-icon.svg`) via `desktop/scripts/build-icons.mjs` — regenerar
+  e recommitar sempre que o SVG mudar, os `.ico`/`.png` finais também são versionados (sem
+  step de build automático no deploy).
+- **Deploy**: `docs/DEPLOY.md` tem o runbook completo (rsync + `docker compose up -d
+  --build` + `scripts/smoke.sh`). Alias SSH `minha-vps` já configurado. Instalador
+  desktop sobe separado, direto pra `~/vsbl-downloads/` na VPS (não faz parte do rsync do
+  resto do repo) — ver `desktop/README.md` pro processo de release completo (bump de
+  versão, os 3 arquivos que precisam subir juntos pro auto-update funcionar).
