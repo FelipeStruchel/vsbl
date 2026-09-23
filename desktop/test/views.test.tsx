@@ -68,18 +68,51 @@ describe("AudioMeter", () => {
 });
 
 describe("ViewerList", () => {
-  it("shows an empty message with no viewers", () => {
-    render(<ViewerList viewers={new Map()} />);
-    expect(screen.getByText("Ninguém assistindo ainda.")).toBeInTheDocument();
+  it("shows an empty message with no peers", () => {
+    render(<ViewerList peers={new Map()} />);
+    expect(screen.getByText("Ninguém mais na sala ainda.")).toBeInTheDocument();
   });
 
-  it("lists rtt, fps, and health per viewer", () => {
-    const viewers = new Map([
-      ["peer-1", { state: "connected" as const, metrics: { rttMs: 24, fps: 30, limitation: null }, health: "good" as const }],
+  it("lists username, owner marker, sharing badge, rtt, fps, and health per peer", () => {
+    const peers = new Map([
+      [
+        "peer-1",
+        {
+          isOwner: true,
+          sharing: true,
+          username: "Ana",
+          state: "connected" as const,
+          metrics: { rttMs: 24, fps: 30, limitation: null },
+          health: "good" as const,
+          stream: null,
+        },
+      ],
     ]);
-    render(<ViewerList viewers={viewers} />);
+    render(<ViewerList peers={peers} />);
+    expect(screen.getByText(/Ana/)).toBeInTheDocument();
+    expect(screen.getByText(/dono/)).toBeInTheDocument();
+    expect(screen.getByLabelText("compartilhando agora")).toBeInTheDocument();
     expect(screen.getByText("24ms")).toBeInTheDocument();
     expect(screen.getByText("30fps")).toBeInTheDocument();
     expect(screen.getByText("boa")).toBeInTheDocument();
+  });
+
+  it("does not show the sharing badge for a peer who isn't sharing", () => {
+    const peers = new Map([
+      [
+        "peer-1",
+        {
+          isOwner: false,
+          sharing: false,
+          username: "Bruno",
+          state: "connected" as const,
+          metrics: { rttMs: 24, fps: 30, limitation: null },
+          health: "good" as const,
+          stream: null,
+        },
+      ],
+    ]);
+    render(<ViewerList peers={peers} />);
+    expect(screen.queryByLabelText("compartilhando agora")).not.toBeInTheDocument();
   });
 });
