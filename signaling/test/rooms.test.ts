@@ -1,129 +1,163 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach } from "vitest";
 import { RoomRegistry } from "../src/rooms.js";
+import { migrate } from "../src/db.js";
+import { getTestPool, resetDb } from "./db-test-helper.js";
+
+const pool = getTestPool();
+
+beforeAll(async () => {
+  await migrate(pool);
+});
+beforeEach(async () => {
+  await resetDb(pool);
+});
 
 describe("RoomRegistry", () => {
-  it("makes the first joiner the host", () => {
-    const r = new RoomRegistry();
-    expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
+  it("makes the first joiner the host", async () => {
+    const r = new RoomRegistry(pool);
+    expect(await r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
   });
 
-  it("makes later joiners viewers", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    expect(r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
+  it("makes later joiners viewers", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    expect(await r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
   });
 
-  it("is idempotent for a repeated join", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
-    expect(r.peers("game-room")).toHaveLength(1);
+  it("is idempotent for a repeated join", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    expect(await r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
+    expect(await r.peers("game-room")).toHaveLength(1);
   });
 
-  it("lists peers in a room", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    r.join("game-room", "b");
-    expect(r.peers("game-room").map((p) => p.id).sort()).toEqual(["a", "b"]);
+  it("lists peers in a room", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    await r.join("game-room", "b");
+    expect((await r.peers("game-room")).map((p) => p.id).sort()).toEqual(["a", "b"]);
   });
 
-  it("removes a peer on leave and reports its room", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    r.join("game-room", "b");
-    expect(r.leave("b")).toEqual({ slug: "game-room", peer: { id: "b", isHost: false } });
-    expect(r.peers("game-room").map((p) => p.id)).toEqual(["a"]);
+  it("removes a peer on leave and reports its room", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    await r.join("game-room", "b");
+    expect(await r.leave("b")).toEqual({ slug: "game-room", peer: { id: "b", isHost: false } });
+    expect((await r.peers("game-room")).map((p) => p.id)).toEqual(["a"]);
   });
 
-  it("drops the room when the last peer leaves", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    r.leave("a");
-    expect(r.peers("game-room")).toEqual([]);
-    expect(r.roomOf("a")).toBeUndefined();
+  it("keeps the room row (with empty_since set) instead of deleting it when the last peer leaves", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    await r.leave("a");
+    expect(await r.peers("game-room")).toEqual([]);
+    expect(await r.roomOf("a")).toBeUndefined();
+    const { rows } = await pool.query("SELECT empty_since FROM rooms WHERE slug = $1", ["game-room"]);
+    expect(rows[0].empty_since).not.toBeNull();
   });
 
-  it("returns null when an unknown peer leaves", () => {
-    const r = new RoomRegistry();
-    expect(r.leave("ghost")).toBeNull();
+  it("returns null when an unknown peer leaves", async () => {
+    const r = new RoomRegistry(pool);
+    expect(await r.leave("ghost")).toBeNull();
   });
 
-  it("sameRoom is true only for co-located known peers", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    r.join("game-room", "b");
-    r.join("other-room", "c");
-    expect(r.sameRoom("a", "b")).toBe(true);
-    expect(r.sameRoom("a", "c")).toBe(false);
-    expect(r.sameRoom("a", "ghost")).toBe(false);
+  it("sameRoom is true only for co-located known peers", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    await r.join("game-room", "b");
+    await r.join("other-room", "c");
+    expect(await r.sameRoom("a", "b")).toBe(true);
+    expect(await r.sameRoom("a", "c")).toBe(false);
+    expect(await r.sameRoom("a", "ghost")).toBe(false);
   });
 
-  it("keeps rooms isolated", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    r.join("other-room", "b");
-    expect(r.peers("game-room").map((p) => p.id)).toEqual(["a"]);
-    expect(r.peers("other-room").map((p) => p.id)).toEqual(["b"]);
-    expect(r.join("other-room", "b").isHost).toBe(true);
+  it("keeps rooms isolated", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    await r.join("other-room", "b");
+    expect((await r.peers("game-room")).map((p) => p.id)).toEqual(["a"]);
+    expect((await r.peers("other-room")).map((p) => p.id)).toEqual(["b"]);
+    expect((await r.join("other-room", "b")).isHost).toBe(true);
   });
 
-  it("sets a room's password from whoever creates it", () => {
-    const r = new RoomRegistry();
-    expect(r.join("game-room", "a", "secret")).toEqual({ id: "a", isHost: true });
-    expect(r.join("game-room", "b")).toEqual({ error: "password-required" });
-    expect(r.join("game-room", "b", "wrong")).toEqual({ error: "password-incorrect" });
-    expect(r.join("game-room", "b", "secret")).toEqual({ id: "b", isHost: false });
+  it("sets a room's password from whoever creates it", async () => {
+    const r = new RoomRegistry(pool);
+    expect(await r.join("game-room", "a", "secret")).toEqual({ id: "a", isHost: true });
+    expect(await r.join("game-room", "b")).toEqual({ error: "password-required" });
+    expect(await r.join("game-room", "b", "wrong")).toEqual({ error: "password-incorrect" });
+    expect(await r.join("game-room", "b", "secret")).toEqual({ id: "b", isHost: false });
   });
 
-  it("a room created without a password stays open", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a");
-    expect(r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
+  it("a room created without a password stays open", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    expect(await r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
   });
 
-  it("a password supplied by the second joiner does not retroactively protect the room", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a"); // room created open, no password
-    expect(r.join("game-room", "b", "whatever")).toEqual({ id: "b", isHost: false });
+  it("a password supplied by the second joiner does not retroactively protect the room", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a");
+    expect(await r.join("game-room", "b", "whatever")).toEqual({ id: "b", isHost: false });
   });
 
-  it("an existing member re-joining bypasses the password check", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "a", "secret");
-    expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
+  it("an existing member re-joining bypasses the password check", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a", "secret");
+    expect(await r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
   });
 
-  it("a reconnecting host keeps host status under a new peer id, even with a viewer still present", () => {
-    // Regression: peerId is a socket.io socket.id, which changes on every
-    // reconnect. Electing the host by "first join / room.peers.size === 0"
-    // meant the returning host lost host status the instant any other peer
-    // was still in the room -- a coin-flip on every network blip. clientId
-    // is stable across reconnects (generated once per Signaling instance),
-    // so role is decided by identity, not by arrival order.
-    const r = new RoomRegistry();
-    r.join("game-room", "host-old", undefined, "host-client");
-    r.join("game-room", "viewer-1", undefined, "viewer-client");
-    r.leave("host-old"); // host's socket drops (network blip), viewer stays
-    expect(r.join("game-room", "host-new", undefined, "host-client")).toEqual({
+  it("a reconnecting host keeps host status under a new peer id, even with a viewer still present", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "host-old", undefined, "host-client");
+    await r.join("game-room", "viewer-1", undefined, "viewer-client");
+    await r.leave("host-old");
+    expect(await r.join("game-room", "host-new", undefined, "host-client")).toEqual({
       id: "host-new",
       isHost: true,
     });
   });
 
-  it("a reconnecting viewer does not accidentally become host", () => {
-    const r = new RoomRegistry();
-    r.join("game-room", "host-1", undefined, "host-client");
-    r.join("game-room", "viewer-old", undefined, "viewer-client");
-    r.leave("viewer-old");
-    expect(r.join("game-room", "viewer-new", undefined, "viewer-client")).toEqual({
+  it("a reconnecting viewer does not accidentally become host", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "host-1", undefined, "host-client");
+    await r.join("game-room", "viewer-old", undefined, "viewer-client");
+    await r.leave("viewer-old");
+    expect(await r.join("game-room", "viewer-new", undefined, "viewer-client")).toEqual({
       id: "viewer-new",
       isHost: false,
     });
   });
 
-  it("without a clientId, falls back to the peer id as identity", () => {
-    const r = new RoomRegistry();
-    expect(r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
-    expect(r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
+  it("without a clientId, falls back to an anonymous one-shot identity", async () => {
+    const r = new RoomRegistry(pool);
+    expect(await r.join("game-room", "a")).toEqual({ id: "a", isHost: true });
+    expect(await r.join("game-room", "b")).toEqual({ id: "b", isHost: false });
+  });
+
+  it("presenter status survives across RoomRegistry instances (e.g. a signaling process restart)", async () => {
+    const r1 = new RoomRegistry(pool);
+    await r1.join("game-room", "host-old", undefined, "host-client");
+    await r1.leave("host-old");
+
+    const r2 = new RoomRegistry(pool); // fresh instance, same pool -- simulates a server restart
+    expect(await r2.join("game-room", "host-new", undefined, "host-client")).toEqual({
+      id: "host-new",
+      isHost: true,
+    });
+  });
+
+  it("grants an extra presenter in an existing room only when asPresenter is true", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a", undefined, "host-client");
+    expect(await r.join("game-room", "b", undefined, "second-client", false)).toEqual({ id: "b", isHost: false });
+    expect(await r.join("game-room", "c", undefined, "third-client", true)).toEqual({ id: "c", isHost: true });
+  });
+
+  it("never grants a viewer session a room_presenters row", async () => {
+    const r = new RoomRegistry(pool);
+    await r.join("game-room", "a", undefined, "host-client");
+    await r.join("game-room", "b", undefined, "viewer-client"); // no asPresenter
+    const { rows } = await pool.query("SELECT count(*)::int AS n FROM room_presenters");
+    expect(rows[0].n).toBe(1);
   });
 });
