@@ -15,11 +15,16 @@ afterAll(async () => {
 });
 
 describe("migrate", () => {
-  it("creates all three tables", async () => {
+  it("creates both tables and drops room_presenters (001 + 002 applied together)", async () => {
     const { rows } = await pool.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name",
     );
-    expect(rows.map((r) => r.table_name)).toEqual(["room_presenters", "rooms", "sessions"]);
+    expect(rows.map((r) => r.table_name)).toEqual(["rooms", "sessions"]);
+  });
+
+  it("002's columns exist -- rooms.owner_session_id and sessions.display_name", async () => {
+    await expect(pool.query("SELECT owner_session_id FROM rooms LIMIT 0")).resolves.toBeDefined();
+    await expect(pool.query("SELECT display_name FROM sessions LIMIT 0")).resolves.toBeDefined();
   });
 
   it("is safe to run twice (idempotent)", async () => {

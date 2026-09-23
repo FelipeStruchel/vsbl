@@ -14,9 +14,10 @@ export function getTestPool(): Pool {
   return pool;
 }
 
-/** Wipes all rows between tests without dropping/recreating tables --
- * CASCADE clears room_presenters' FK rows along with rooms/sessions in one
- * statement. */
+/** Wipes all rows between tests without dropping/recreating tables.
+ * room_presenters was dropped by migration 002 (spec 3 retires the
+ * presenter-permission table); CASCADE remains so rooms.owner_session_id's
+ * FK to sessions never blocks a truncate ordering. */
 export async function resetDb(p: Pool = getTestPool()): Promise<void> {
-  await p.query("TRUNCATE sessions, rooms, room_presenters CASCADE");
+  await p.query("TRUNCATE sessions, rooms CASCADE");
 }
