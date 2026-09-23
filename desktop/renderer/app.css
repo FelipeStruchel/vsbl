@@ -357,12 +357,6 @@ input:focus, select:focus, button:focus-visible {
   height: 100%;
   min-height: 0;
 }
-.live-panel__preview {
-  flex: 1;
-  min-width: 0;
-  background: #000;
-  object-fit: contain;
-}
 .live-panel__side {
   display: flex;
   flex-direction: column;

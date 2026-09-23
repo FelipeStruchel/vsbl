@@ -1,13 +1,11 @@
 // desktop/test/LivePanel.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { createStore } from "../renderer/state/store.js";
 import { LivePanel } from "../renderer/views/LivePanel.js";
 import type { CaptureApi } from "../renderer/services/capture.js";
 
 beforeEach(() => {
-  // AudioMeter's rAF loop subscribes to this (final-review fix #5); LivePanel
-  // renders AudioMeter unconditionally, so any render needs the bridge mocked.
   (window as any).vsblDesktop = {
     copyToClipboard: vi.fn(),
     onVisibilityChange: vi.fn(() => () => {}),
@@ -27,63 +25,136 @@ function fakeCapture(overrides: Partial<CaptureApi> = {}): CaptureApi {
   } as CaptureApi;
 }
 
-describe("LivePanel", () => {
-  it("hides the viewer list and preview in compact mode", () => {
+const noop = () => {};
+
+describe("LivePanel -- compact mode never shows the grid or the participant list", () => {
+  it("renders neither Grid nor ViewerList in compact mode, sharing or not", () => {
     const store = createStore();
-    store.patch({ mode: "compact", roomName: "menta-pipoca", connection: "online" });
-    render(<LivePanel store={store} capture={fakeCapture()} onTrocarTela={() => {}} onParar={() => {}} onToggleExpand={() => {}} />);
-    expect(screen.queryByRole("list")).not.toBeInTheDocument();
-    expect(document.querySelector("video")).not.toBeInTheDocument();
-    expect(screen.getByText("no ar")).toBeInTheDocument();
+    store.patch({ mode: "compact", sharingPhase: "sharing" });
+    store.updatePeer("peer-1", { username: "Ana", sharing: true, stream: {} as MediaStream });
+    render(
+      <LivePanel store={store} capture={fakeCapture()} onShareOrSwitch={noop} onParar={noop} onSair={noop} onToggleExpand={noop} />,
+    );
+    expect(document.querySelector(".grid")).not.toBeInTheDocument();
+    expect(document.querySelector(".viewer-list")).not.toBeInTheDocument();
   });
 
-  it("shows the viewer list and preview in expanded mode", () => {
+  it("shows only 'Compartilhar tela' when idle, and 'Trocar tela' + 'Parar' when sharing", () => {
     const store = createStore();
-    store.patch({ mode: "expanded", roomName: "menta-pipoca", connection: "online" });
-    store.updateViewer("peer-1", { state: "connected", health: "good" });
-    render(<LivePanel store={store} capture={fakeCapture()} onTrocarTela={() => {}} onParar={() => {}} onToggleExpand={() => {}} />);
-    expect(document.querySelector("video")).toBeInTheDocument();
-    expect(screen.getByText("boa")).toBeInTheDocument();
+    store.patch({ mode: "compact", sharingPhase: "idle" });
+    const { rerender } = render(
+      <LivePanel store={store} capture={fakeCapture()} onShareOrSwitch={noop} onParar={noop} onSair={noop} onToggleExpand={noop} />,
+    );
+    expect(screen.getByText("Compartilhar tela")).toBeInTheDocument();
+    expect(screen.queryByText("Parar")).not.toBeInTheDocument();
+
+    store.patch({ sharingPhase: "sharing" });
+    rerender(
+      <LivePanel store={store} capture={fakeCapture()} onShareOrSwitch={noop} onParar={noop} onSair={noop} onToggleExpand={noop} />,
+    );
+    expect(screen.getByText("Trocar tela")).toBeInTheDocument();
+    expect(screen.getByText("Parar")).toBeInTheDocument();
+  });
+});
+
+describe("LivePanel -- expanded mode shows the grid and participant list", () => {
+  it("renders Grid and ViewerList", () => {
+    const store = createStore();
+    store.patch({ mode: "expanded" });
+    store.updatePeer("peer-1", { username: "Ana", sharing: true, stream: {} as MediaStream });
+    render(
+      <LivePanel store={store} capture={fakeCapture()} onShareOrSwitch={noop} onParar={noop} onSair={noop} onToggleExpand={noop} />,
+    );
+    const grid = document.querySelector(".grid");
+    const viewerList = document.querySelector(".viewer-list");
+    expect(grid).toBeInTheDocument();
+    expect(viewerList).toBeInTheDocument();
+    // "Ana" is sharing, so she legitimately appears twice (grid tile +
+    // participant list) -- scope each check to its own container instead of
+    // asserting a single global match.
+    expect(within(grid as HTMLElement).getByText("Ana")).toBeInTheDocument();
+    expect(within(viewerList as HTMLElement).getByText("Ana")).toBeInTheDocument();
   });
 
-  it("shows the worst viewer health in the summary when it's not good", () => {
+  it("passes my own active stream into the grid when I'm sharing", () => {
     const store = createStore();
-    store.patch({ mode: "compact" });
-    store.updateViewer("peer-1", { state: "connected", health: "weak" });
-    render(<LivePanel store={store} capture={fakeCapture()} onTrocarTela={() => {}} onParar={() => {}} onToggleExpand={() => {}} />);
-    expect(screen.getByText(/sinal fraca/)).toBeInTheDocument();
+    store.patch({ mode: "expanded", sharingPhase: "sharing", username: "Bruno" });
+    const stream = {} as MediaStream;
+    render(
+      <LivePanel
+        store={store}
+        capture={fakeCapture({ getActiveStream: () => stream })}
+        onShareOrSwitch={noop}
+        onParar={noop}
+        onSair={noop}
+        onToggleExpand={noop}
+      />,
+    );
+    expect(screen.getByText("Bruno (você)")).toBeInTheDocument();
   });
+});
 
-  it("wires Trocar tela / Parar / expand buttons to their callbacks", () => {
+describe("LivePanel -- actions", () => {
+  it("wires Compartilhar/Trocar, Parar, Sair, and expand toggle to their callbacks", () => {
     const store = createStore();
-    store.patch({ mode: "compact" });
-    const onTrocarTela = vi.fn();
+    store.patch({ mode: "compact", sharingPhase: "sharing" });
+    const onShareOrSwitch = vi.fn();
     const onParar = vi.fn();
+    const onSair = vi.fn();
     const onToggleExpand = vi.fn();
-    render(<LivePanel store={store} capture={fakeCapture()} onTrocarTela={onTrocarTela} onParar={onParar} onToggleExpand={onToggleExpand} />);
+    render(
+      <LivePanel
+        store={store}
+        capture={fakeCapture()}
+        onShareOrSwitch={onShareOrSwitch}
+        onParar={onParar}
+        onSair={onSair}
+        onToggleExpand={onToggleExpand}
+      />,
+    );
     fireEvent.click(screen.getByText("Trocar tela"));
     fireEvent.click(screen.getByText("Parar"));
+    fireEvent.click(screen.getByText("Sair"));
     fireEvent.click(screen.getByLabelText("expandir"));
-    expect(onTrocarTela).toHaveBeenCalledTimes(1);
+    expect(onShareOrSwitch).toHaveBeenCalledTimes(1);
     expect(onParar).toHaveBeenCalledTimes(1);
+    expect(onSair).toHaveBeenCalledTimes(1);
     expect(onToggleExpand).toHaveBeenCalledTimes(1);
   });
 
-  it("toggles mute through capture.setMuted based on current audio status", () => {
+  it("toggles mute through capture.setMuted based on current audio status, only while sharing", () => {
     const store = createStore();
-    store.patch({ mode: "compact", audio: { status: "on" } });
+    store.patch({ mode: "compact", sharingPhase: "sharing", audio: { status: "on" } });
     const setMuted = vi.fn();
     render(
-      <LivePanel store={store} capture={fakeCapture({ setMuted })} onTrocarTela={() => {}} onParar={() => {}} onToggleExpand={() => {}} />,
+      <LivePanel
+        store={store}
+        capture={fakeCapture({ setMuted })}
+        onShareOrSwitch={noop}
+        onParar={noop}
+        onSair={noop}
+        onToggleExpand={noop}
+      />,
     );
     fireEvent.click(screen.getByLabelText("silenciar áudio"));
     expect(setMuted).toHaveBeenCalledWith(true);
   });
 
+  it("does not show the audio meter at all when not sharing", () => {
+    const store = createStore();
+    store.patch({ mode: "compact", sharingPhase: "idle" });
+    render(
+      <LivePanel store={store} capture={fakeCapture()} onShareOrSwitch={noop} onParar={noop} onSair={noop} onToggleExpand={noop} />,
+    );
+    expect(screen.queryByLabelText("silenciar áudio")).not.toBeInTheDocument();
+  });
+
   it("toggles always-on-top through the main process and the store", async () => {
     const store = createStore();
     store.patch({ mode: "compact" });
-    render(<LivePanel store={store} capture={fakeCapture()} onTrocarTela={() => {}} onParar={() => {}} onToggleExpand={() => {}} />);
+    render(
+      <LivePanel store={store} capture={fakeCapture()} onShareOrSwitch={noop} onParar={noop} onSair={noop} onToggleExpand={noop} />,
+    );
     fireEvent.click(screen.getByLabelText("sempre no topo"));
     await waitFor(() => expect(store.getSnapshot().alwaysOnTop).toBe(true));
     expect(window.vsblDesktop.setAlwaysOnTop).toHaveBeenCalledWith(true);

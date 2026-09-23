@@ -1,11 +1,12 @@
 // desktop/renderer/views/LivePanel.tsx
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { StatusChip } from "./StatusChip.js";
 import { RoomChip } from "./RoomChip.js";
 import { AudioMeter } from "./AudioMeter.js";
 import { ViewerList } from "./ViewerList.js";
-import { worstViewerHealth } from "../state/store.js";
+import { Grid } from "./Grid.js";
+import { worstPeerHealth } from "../state/store.js";
 import type { Store, ViewerHealth } from "../state/store.js";
 import type { CaptureApi } from "../services/capture.js";
 
@@ -19,24 +20,21 @@ const HEALTH_LABEL: Record<ViewerHealth, string> = {
 export function LivePanel({
   store,
   capture,
-  onTrocarTela,
+  onShareOrSwitch,
   onParar,
+  onSair,
   onToggleExpand,
 }: {
   store: Store;
   capture: CaptureApi;
-  onTrocarTela: () => void;
+  onShareOrSwitch: () => void;
   onParar: () => void;
+  onSair: () => void;
   onToggleExpand: () => void;
 }): JSX.Element {
   const state = useAppState(store);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const expanded = state.mode === "expanded";
-
-  useEffect(() => {
-    if (!expanded || !videoRef.current) return;
-    videoRef.current.srcObject = capture.getActiveStream();
-  }, [expanded, capture]);
+  const sharing = state.sharingPhase === "sharing";
 
   const handleToggleAlwaysOnTop = useCallback(async () => {
     const next = !store.getSnapshot().alwaysOnTop;
@@ -44,38 +42,40 @@ export function LivePanel({
     store.patch({ alwaysOnTop: next });
   }, [store]);
 
-  const viewerCount = state.viewers.size;
-  const worst = worstViewerHealth(state.viewers);
+  const peerCount = state.peers.size;
+  const worst = worstPeerHealth(state.peers);
   const muted = state.audio.status === "muted";
 
   return (
     <div className={`live-panel${expanded ? " live-panel--expanded" : ""}`}>
-      {expanded && <video ref={videoRef} className="live-panel__preview" autoPlay muted playsInline />}
+      {expanded && <Grid peers={state.peers} selfStream={sharing ? capture.getActiveStream() : null} selfUsername={state.username} />}
       <div className="live-panel__side">
         <div className="live-panel__top">
           <StatusChip connection={state.connection} />
           <span className="live-panel__viewer-count">
-            {viewerCount === 1 ? "1 pessoa" : `${viewerCount} pessoas`}
+            {peerCount === 1 ? "1 pessoa" : `${peerCount} pessoas`}
             {worst && worst !== "good" ? ` · sinal ${HEALTH_LABEL[worst]}` : ""}
           </span>
         </div>
-        <RoomChip
-          roomName={state.roomName}
-          url={state.url}
-          onCopy={() => window.vsblDesktop.copyToClipboard(state.url ?? "")}
-        />
-        <AudioMeter audio={state.audio} levelRef={capture.getAudioLevelRef()} onToggleMute={() => capture.setMuted(!muted)} />
-        {expanded && <ViewerList viewers={state.viewers} />}
+        <RoomChip roomName={state.roomName} url={state.url} onCopy={() => window.vsblDesktop.copyToClipboard(state.url ?? "")} />
+        {sharing && (
+          <AudioMeter audio={state.audio} levelRef={capture.getAudioLevelRef()} onToggleMute={() => capture.setMuted(!muted)} />
+        )}
+        {expanded && <ViewerList peers={state.peers} />}
         <div className="live-panel__actions">
-          <button type="button" id="switch-source-btn" onClick={onTrocarTela}>
-            Trocar tela
+          <button type="button" onClick={onShareOrSwitch}>
+            {sharing ? "Trocar tela" : "Compartilhar tela"}
           </button>
-          <button type="button" id="stop-share-btn" onClick={onParar}>
-            Parar
+          {sharing && (
+            <button type="button" onClick={onParar}>
+              Parar
+            </button>
+          )}
+          <button type="button" onClick={onSair}>
+            Sair
           </button>
           <button
             type="button"
-            id="always-on-top-btn"
             onClick={() => void handleToggleAlwaysOnTop()}
             aria-pressed={state.alwaysOnTop}
             aria-label={state.alwaysOnTop ? "desativar sempre no topo" : "sempre no topo"}
@@ -84,7 +84,6 @@ export function LivePanel({
           </button>
           <button
             type="button"
-            id="toggle-expand-btn"
             onClick={onToggleExpand}
             aria-label={expanded ? "modo compacto" : "expandir"}
           >
