@@ -1,5 +1,4 @@
 // desktop/renderer/harness/index.ts
-import { QUALITY_PRESETS, DEFAULT_QUALITY_ID, FPS_OPTIONS, DEFAULT_FPS, findQualityPreset } from "../../../web/src/quality.js";
 import type { Store } from "../state/store.js";
 import type { SessionApi } from "../services/session.js";
 import type { CaptureApi } from "../services/capture.js";
@@ -176,40 +175,4 @@ function setupBridgeVerifyHarness(): void {
 export function setupHarness(store: Store, session: SessionApi, capture: CaptureApi): void {
   setupAudioSpikeHarness();
   setupBridgeVerifyHarness();
-
-  (window as any).__vsblRtc = {
-    joinRoom: (slug: string, password?: string) => session.joinRoom(slug, password),
-    startSharing: (stream: MediaStream) => session.startSharing(stream),
-    replaceVideoTrack: (track: MediaStreamTrack) => session.replaceVideoTrack(track),
-    stopSharing: () => session.stopSharing(),
-    leaveRoom: () => session.leaveRoom(),
-  };
-
-  (window as any).__vsblQuality = {
-    QUALITY_PRESETS,
-    DEFAULT_QUALITY_ID,
-    FPS_OPTIONS,
-    DEFAULT_FPS,
-    findQualityPreset,
-  };
-
-  Object.defineProperty(window, "__activeShare", {
-    configurable: true,
-    get() {
-      const stream = capture.getActiveStream();
-      return stream ? { stream } : null;
-    },
-  });
-
-  // React state updates are asynchronous -- a harness clicking a button via
-  // executeJavaScript and immediately reading the DOM can race the render.
-  // Awaiting this resolves after the current macrotask queue drains, which
-  // is enough for React's own scheduling (it flushes synchronously within
-  // the same task for a plain DOM event handler, and this still covers the
-  // rare case where it doesn't).
-  (window as any).__vsblUi = {
-    settled: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
-  };
-
-  void store; // reserved for future harness needs; not currently read directly
 }
