@@ -50,7 +50,7 @@ export function SetupView({
   const state = useAppState(store);
   const [entryTab, setEntryTab] = useState<"create" | "join">(initialJoinSlug ? "join" : "create");
   const [joinInput, setJoinInput] = useState(initialJoinSlug ?? "");
-  const [username, setUsername] = useState("");
+  const [username, setUsername] = useState(state.username);
   const [password, setPassword] = useState("");
 
   useEffect(() => {

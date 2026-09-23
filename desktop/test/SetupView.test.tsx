@@ -1,7 +1,7 @@
 // desktop/test/SetupView.test.tsx
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { createStore } from "../renderer/state/store.js";
+import { createStore, DEFAULT_STATE } from "../renderer/state/store.js";
 import { SetupView } from "../renderer/views/SetupView.js";
 
 beforeEach(() => {
@@ -61,6 +61,12 @@ describe("SetupView -- entry mode", () => {
     const store = createStore();
     render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} initialJoinSlug="abcdefghijkl" />);
     expect(screen.getByLabelText(/link ou código/i)).toHaveValue("abcdefghijkl");
+  });
+
+  it("pre-fills the username field from the store's saved preference", () => {
+    const store = createStore({ ...DEFAULT_STATE, username: "Ana" });
+    render(<SetupView store={store} mode="entry" onSubmitEntry={() => {}} />);
+    expect(screen.getByLabelText(/seu nome/i)).toHaveValue("Ana");
   });
 });
 

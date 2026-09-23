@@ -194,6 +194,12 @@ export function createSession(store: Store, clientId: string): SessionApi {
           store.updatePeer(p.id, { isOwner: p.isOwner, sharing: p.sharing, username: p.username });
         }
         if (selfSharing && currentStream) {
+          // Already sharing (e.g. a reconnect mid-share) -- re-offer the stream
+          // to every peer AND re-announce to the server, mirroring
+          // web/src/main.ts's equivalent branch. Without the re-announce, the
+          // server's authoritative `sharing` flag for this peer would incorrectly
+          // read false until the next peer's onTrack safety net corrects it.
+          signaling?.startSharing();
           for (const p of m.peers) void hub.offer(p.id, currentStream);
         }
         store.patch({ connection: "online", url: roomUrl(slug, currentPassword), isOwner: m.isOwner, username: m.username });
