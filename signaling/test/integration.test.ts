@@ -36,17 +36,17 @@ afterEach(async () => {
 });
 
 describe("signaling server", () => {
-  it("assigns host to the first joiner and viewer to the next", async () => {
+  it("the first joiner is the room's owner; the second is not", async () => {
     const a = await connect();
     a.emit("join-room", { slug: "game-room" });
     const aj = await once<any>(a, "room-joined");
-    expect(aj.isHost).toBe(true);
+    expect(aj.isOwner).toBe(true);
     expect(aj.peers).toEqual([]);
 
     const b = await connect();
     b.emit("join-room", { slug: "game-room" });
     const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(false);
+    expect(bj.isOwner).toBe(false);
     expect(bj.peers.map((p: any) => p.id)).toEqual([aj.selfId]);
   });
 
@@ -59,15 +59,14 @@ describe("signaling server", () => {
     expect(typeof j.iceServers[1].credential).toBe("string");
   });
 
-  it("notifies existing peers when a new peer joins", async () => {
+  it("notifies existing peers when a new peer joins, including their owner/sharing/username", async () => {
     const a = await connect();
     a.emit("join-room", { slug: "game-room" });
     await once(a, "room-joined");
     const b = await connect();
-    b.emit("join-room", { slug: "game-room" });
+    b.emit("join-room", { slug: "game-room", username: "Bruno" });
     const evt = await once<any>(a, "peer-joined");
-    expect(evt.id).toBe(b.id);
-    expect(evt.isHost).toBe(false);
+    expect(evt).toEqual({ id: b.id, isOwner: false, sharing: false, username: "Bruno" });
   });
 
   it("relays a signal only to the addressed peer", async () => {
@@ -135,7 +134,7 @@ describe("signaling server", () => {
 
     b.emit("join-room", { slug: "locked-room", password: "hunter2" });
     const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(false);
+    expect(bj.isOwner).toBe(false);
   });
 
   it("does not add a rejected joiner to the room's peer list", async () => {
@@ -147,8 +146,6 @@ describe("signaling server", () => {
     b.emit("join-room", { slug: "locked-room-2" });
     await once(b, "error-msg");
 
-    // A fresh peer joining right after must still see only "a" -- the
-    // rejected attempt from b must not have been counted as a member.
     const c = await connect();
     c.emit("join-room", { slug: "locked-room-2", password: "hunter2" });
     const cj = await once<any>(c, "room-joined");
@@ -168,41 +165,38 @@ describe("signaling server", () => {
     const left = once<any>(a, "peer-left");
     b.emit("join-room", { slug: "room-two" });
     const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(true);
+    expect(bj.isOwner).toBe(true);
     expect(bj.peers).toEqual([]);
     expect((await left).id).toBe(bId);
 
-    // room-one is now empty, but spec 2's persisted rooms don't reset
-    // instantly (§4.2: an empty room keeps existing through its 5-minute
-    // grace period, precisely so a random new joiner can't become host by
-    // accident the moment everyone happens to step out) -- so a fresh
-    // anonymous joiner lands as a viewer of the still-existing room, not
-    // as a new host of a freshly recreated one.
+    // room-one is now empty, but persisted rooms don't reset instantly (spec
+    // 2 §4.2) -- a fresh anonymous joiner lands as a non-owner of the
+    // still-existing room, not as the owner of a freshly recreated one.
     a.emit("join-room", { slug: "room-three" });
     await once(a, "room-joined");
     const c = await connect();
     c.emit("join-room", { slug: "room-one" });
     const cj = await once<any>(c, "room-joined");
-    expect(cj.isHost).toBe(false);
+    expect(cj.isOwner).toBe(false);
     expect(cj.peers).toEqual([]);
   });
 
-  it("a host reconnecting with a new socket keeps host status if a viewer is still around", async () => {
+  it("an owner reconnecting with a new socket keeps ownership if another peer is still around", async () => {
     const a = await connect();
-    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    a.emit("join-room", { slug: "game-room", clientId: "owner-client" });
     await once(a, "room-joined");
     const b = await connect();
-    b.emit("join-room", { slug: "game-room", clientId: "viewer-client" });
+    b.emit("join-room", { slug: "game-room", clientId: "other-client" });
     await once(b, "room-joined");
     await once(a, "peer-joined");
 
-    a.disconnect(); // simulates the host's network dropping
+    a.disconnect(); // simulates the owner's network dropping
     await once(b, "peer-left");
 
     const aReconnected = await connect(); // new socket, same clientId
-    aReconnected.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    aReconnected.emit("join-room", { slug: "game-room", clientId: "owner-client" });
     const aj = await once<any>(aReconnected, "room-joined");
-    expect(aj.isHost).toBe(true);
+    expect(aj.isOwner).toBe(true);
   });
 
   it("re-sends room-joined on a same-slug re-join without re-announcing the peer", async () => {
@@ -219,80 +213,47 @@ describe("signaling server", () => {
 
     b.emit("join-room", { slug: "game-room" });
     const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(false);
+    expect(bj.isOwner).toBe(false);
     expect(bj.peers.map((p: any) => p.id)).toEqual([aj.selfId]);
     await new Promise((r) => setTimeout(r, 50));
     expect(reannounced).toBe(false);
   });
 
-  it("a session's presenter status survives a signaling process restart (new createApp, same pool)", async () => {
+  it("ownership survives a signaling process restart (new createApp, same pool)", async () => {
     const a = await connect();
-    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    a.emit("join-room", { slug: "game-room", clientId: "owner-client" });
     await once(a, "room-joined");
     a.disconnect();
     await new Promise((r) => setTimeout(r, 50));
     await new Promise<void>((r) => httpServer.close(() => r()));
 
-    // A fresh createApp() against the same pool simulates a signaling
-    // container restart -- nothing about the process surviving matters,
-    // only that the DB persisted the presenter grant.
     ({ httpServer } = createApp({ turnSecret: "s", turnHost: "turn.example", turnTtlSeconds: 100, pool }));
     await new Promise<void>((r) => httpServer.listen(0, r));
     url = `http://localhost:${(httpServer.address() as AddressInfo).port}`;
 
     const aReconnected = await connect();
-    aReconnected.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    aReconnected.emit("join-room", { slug: "game-room", clientId: "owner-client" });
     const aj = await once<any>(aReconnected, "room-joined");
-    expect(aj.isHost).toBe(true);
+    expect(aj.isOwner).toBe(true);
   });
 
   it("a leaving room is removed only once the reaper's TTL has actually elapsed", async () => {
     const a = await connect();
-    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
+    a.emit("join-room", { slug: "game-room", clientId: "owner-client" });
     await once(a, "room-joined");
     a.disconnect();
     await new Promise((r) => setTimeout(r, 50));
 
-    // Backdate empty_since past the 5-minute TTL, as if the room had really
-    // been empty that long, then run the exact deletion query the reaper
-    // uses (see src/reaper.ts) once, directly -- no need to wait 5 real
-    // minutes or start a live reaper interval to prove this contract.
     await pool.query("UPDATE rooms SET empty_since = now() - interval '6 minutes' WHERE slug = $1", ["game-room"]);
     await pool.query(
       "DELETE FROM rooms WHERE empty_since IS NOT NULL AND empty_since < now() - interval '5 minutes'",
     );
 
     const b = await connect();
-    b.emit("join-room", { slug: "game-room", clientId: "host-client" }); // same clientId as before
+    b.emit("join-room", { slug: "game-room", clientId: "owner-client" }); // same clientId as before
     const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(true); // new room, first joiner -- not "reconnected" to the old one
+    expect(bj.isOwner).toBe(true); // new room, first joiner -- not "reconnected" to the old one
     expect(bj.peers).toEqual([]);
-  });
-
-  it("a second connection joining an existing room with asPresenter becomes a presenter too", async () => {
-    const a = await connect();
-    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
-    const aj = await once<any>(a, "room-joined");
-    expect(aj.isHost).toBe(true);
-
-    const b = await connect();
-    b.emit("join-room", { slug: "game-room", clientId: "second-presenter", asPresenter: true });
-    const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(true);
-
-    const { rows } = await pool.query("SELECT count(*)::int AS n FROM room_presenters");
-    expect(rows[0].n).toBe(2);
-  });
-
-  it("a plain web viewer (no asPresenter) joining an existing room never becomes a presenter", async () => {
-    const a = await connect();
-    a.emit("join-room", { slug: "game-room", clientId: "host-client" });
-    await once(a, "room-joined");
-
-    const b = await connect();
-    b.emit("join-room", { slug: "game-room", clientId: "viewer-client" }); // no asPresenter, like web/
-    const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(false);
   });
 
   it("room-joined reports roomCreated: true for a brand-new room and false when joining an existing one", async () => {
@@ -309,7 +270,6 @@ describe("signaling server", () => {
 
   it("does not crash the process when a transient DB error occurs during join-room", async () => {
     const a = await connect();
-    // Simulate a transient Postgres failure for exactly the next query.
     const originalQuery = pool.query.bind(pool);
     let failedOnce = false;
     (pool as any).query = (...args: any[]) => {
@@ -324,10 +284,113 @@ describe("signaling server", () => {
     expect(err.code).toBe("server-error");
     (pool as any).query = originalQuery;
 
-    // A fresh join (pool restored) still works -- the process/server didn't crash.
     const b = await connect();
     b.emit("join-room", { slug: "game-room" });
     const bj = await once<any>(b, "room-joined");
-    expect(bj.isHost).toBe(true);
+    expect(bj.isOwner).toBe(true);
+  });
+
+  it("username: sent on join-room, echoed back and shown to others", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room", username: "  Ana  " });
+    const aj = await once<any>(a, "room-joined");
+    expect(aj.username).toBe("Ana");
+
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.peers[0]).toMatchObject({ id: aj.selfId, username: "Ana" });
+  });
+
+  it("username: falls back to Anônimo when never provided", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    const aj = await once<any>(a, "room-joined");
+    expect(aj.username).toBe("Anônimo");
+  });
+
+  it("any connected peer can start-sharing/stop-sharing, with no permission check", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    await once(a, "room-joined");
+    const b = await connect(); // not the owner
+    b.emit("join-room", { slug: "game-room" });
+    await once(b, "room-joined");
+
+    const sharing = once<any>(a, "peer-sharing");
+    b.emit("start-sharing");
+    expect((await sharing).id).toBe(b.id);
+
+    const stopped = once<any>(a, "peer-stopped-sharing");
+    b.emit("stop-sharing");
+    expect((await stopped).id).toBe(b.id);
+  });
+
+  it("a newcomer sees who's already sharing in room-joined's peer list", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    await once(a, "room-joined");
+    a.emit("start-sharing");
+    await new Promise((r) => setTimeout(r, 50)); // let the server apply it
+
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    const bj = await once<any>(b, "room-joined");
+    expect(bj.peers[0]).toMatchObject({ id: a.id, sharing: true });
+  });
+
+  it("disconnecting while sharing emits peer-stopped-sharing in addition to peer-left", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    await once(a, "room-joined");
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    await once(b, "room-joined");
+    await once(a, "peer-joined");
+
+    b.emit("start-sharing");
+    await once(a, "peer-sharing");
+
+    const bId = b.id; // socket.io-client clears .id synchronously inside disconnect()
+    const stopped = once<any>(a, "peer-stopped-sharing");
+    const left = once<any>(a, "peer-left");
+    b.disconnect();
+    expect((await stopped).id).toBe(bId);
+    expect((await left).id).toBe(bId);
+  });
+
+  it("disconnecting while NOT sharing emits only peer-left, not peer-stopped-sharing", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "game-room" });
+    await once(a, "room-joined");
+    const b = await connect();
+    b.emit("join-room", { slug: "game-room" });
+    await once(b, "room-joined");
+    await once(a, "peer-joined");
+
+    let stoppedSeen = false;
+    a.on("peer-stopped-sharing", () => { stoppedSeen = true; });
+    const left = once<any>(a, "peer-left");
+    b.disconnect();
+    await left;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(stoppedSeen).toBe(false);
+  });
+
+  it("switching rooms while sharing announces peer-stopped-sharing to the old room", async () => {
+    const a = await connect();
+    a.emit("join-room", { slug: "room-one" });
+    await once(a, "room-joined");
+    const b = await connect();
+    b.emit("join-room", { slug: "room-one" });
+    await once(b, "room-joined");
+    await once(a, "peer-joined");
+
+    b.emit("start-sharing");
+    await once(a, "peer-sharing");
+
+    const stopped = once<any>(a, "peer-stopped-sharing");
+    b.emit("join-room", { slug: "room-two" });
+    expect((await stopped).id).toBe(b.id);
   });
 });
