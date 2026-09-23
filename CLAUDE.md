@@ -6,7 +6,8 @@ app desktop (Windows) ou o navegador, o viewer é sempre navegador. Mídia trafe
 entre peers (WebRTC); a VPS só faz sinalização e relay de TURN quando P2P direto falha.
 
 Roadmap e ideias em andamento: `docs/ROADMAP.md`. Specs de design por feature:
-`docs/superpowers/specs/`. Planos de implementação: `docs/superpowers/plans/`.
+`docs/superpowers/specs/`. Planos de implementação: `docs/superpowers/plans/`. Runbook de
+deploy: `DEPLOY.md` (raiz do repo, não em `docs/`).
 
 ## Estrutura
 
@@ -16,7 +17,8 @@ desktop/      app nativo Windows (host) — Electron, React 19, esbuild
 signaling/    servidor de sinalização — Node, TypeScript, Socket.IO
 coturn/       config do TURN/STUN (coturn)
 caddy/        reverse proxy / TLS / serve o web build
-docs/         specs, planos, roadmap, DEPLOY.md
+docs/         specs, planos, roadmap
+DEPLOY.md     runbook de deploy (raiz do repo, não em docs/)
 ```
 
 `desktop/` importa `web/src/{signaling,rtc,ice,protocol,quality,brand}.ts` por caminho
@@ -35,9 +37,13 @@ lá.
   `electron-builder` (NSIS) + `electron-updater` (provider genérico self-hosted, aponta
   pro `/download/` que a própria VPS já serve).
 - **signaling**: Node 24, TypeScript, Socket.IO 4.8, Vitest, `pg` (driver cru, sem ORM),
-  Postgres 17 (`sessions`/`rooms`/`room_presenters` — sessão de dispositivo + salas
-  persistidas, ver spec 2). Migração é um SQL idempotente (`migrations/001_init.sql`)
-  rodado no boot, sem ferramenta de migração.
+  Postgres 17 (`sessions`/`rooms` — sessão de dispositivo + salas persistidas, ver spec 2;
+  `room_presenters` existiu na spec 2 mas foi removida na spec 3 — presença é role fixa
+  não existe mais, "compartilhando" é um `sharing: boolean` por peer conectado, não
+  persistido). Migrações são SQL idempotente em `migrations/*.sql`, aplicadas todas em
+  ordem alfabética no boot (`db.ts`'s `migrate()`, sem ferramenta de migração) — um
+  arquivo novo (`002_...`, `003_...`) é pego automaticamente, não precisa registrar em
+  lugar nenhum.
 - **infra**: Docker Compose (`caddy` + `signaling` + `coturn` + `postgres`), sem Kubernetes
   nem nada além disso.
 
@@ -97,8 +103,21 @@ lá.
   (`web/src/brand/icon/vsbl-icon.svg`) via `desktop/scripts/build-icons.mjs` — regenerar
   e recommitar sempre que o SVG mudar, os `.ico`/`.png` finais também são versionados (sem
   step de build automático no deploy).
-- **Deploy**: `docs/DEPLOY.md` tem o runbook completo (rsync + `docker compose up -d
-  --build` + `scripts/smoke.sh`). Alias SSH `minha-vps` já configurado. Instalador
-  desktop sobe separado, direto pra `~/vsbl-downloads/` na VPS (não faz parte do rsync do
-  resto do repo) — ver `desktop/README.md` pro processo de release completo (bump de
-  versão, os 3 arquivos que precisam subir juntos pro auto-update funcionar).
+- **Deploy**: `DEPLOY.md` (raiz do repo) tem o runbook do cutover inicial (rsync +
+  `docker compose up -d --build` + `scripts/smoke.sh`) — escrito antes da spec 2 adicionar
+  Postgres ao stack, então não menciona `POSTGRES_PASSWORD`; se algum dia for preciso
+  reconstruir a VPS do zero, adicionar `POSTGRES_PASSWORD=$(openssl rand -hex 32)` ao
+  `.env` (mesmo padrão do `TURN_SECRET`) antes do `docker compose up -d --build`, senão o
+  serviço `postgres` sobe com senha vazia. Alias SSH `minha-vps` já configurado; `~/vsbl`
+  na VPS é uma cópia rsync simples, não um checkout git. Instalador desktop sobe separado,
+  direto pra `~/vsbl-downloads/` na VPS (não faz parte do rsync do resto do repo) — ver
+  `desktop/README.md` pro processo de release completo (bump de versão, os 3 arquivos que
+  precisam subir juntos pro auto-update funcionar) e a entrada acima sobre empacotar via
+  WSL pro fluxo de build em si.
+- **Dockerfile multi-stage do `signaling/` só copia `dist/`** — qualquer diretório novo que
+  o código leia em runtime (ex.: `migrations/`, lido por `db.ts` via caminho relativo a
+  `__dirname`) precisa de um `COPY` explícito no estágio final também, senão o container
+  crash-loopa com `ENOENT` só em produção — testes locais/CI nunca notam porque rodam
+  contra a árvore fonte direto, nunca a imagem buildada. Já corrigido pro caso de
+  `migrations/`; ao adicionar qualquer novo diretório lido em runtime, confira o
+  `Dockerfile` também.

@@ -50,21 +50,29 @@ ssh minha-vps
 cd ~/vsbl
 cp .env.example .env
 sed -i "s/^TURN_SECRET=.*/TURN_SECRET=$(openssl rand -hex 32)/" .env
+sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
 # DOMAIN is already vmi3248034.contaboserver.net. The public IP and realm are
 # literal in coturn/turnserver.conf — nothing else to edit.
 ```
 
-`.env` keys (from `.env.example`): `DOMAIN`, `TURN_SECRET`. Compose passes
-`TURN_SECRET` to `signaling` and `coturn`, and `DOMAIN` to `caddy` and as
-`signaling`'s `TURN_HOST`.
+`.env` keys (from `.env.example`): `DOMAIN`, `TURN_SECRET`, `POSTGRES_PASSWORD` (added by
+spec 2 — the `postgres` service and `signaling`'s `DATABASE_URL` both read it; an empty
+value means the `postgres` container comes up with a blank password). Compose passes
+`TURN_SECRET` to `signaling` and `coturn`, and `DOMAIN` to `caddy` and as `signaling`'s
+`TURN_HOST`.
 
 ## 5. Build and start
 
 ```bash
 docker compose up -d --build
-docker compose ps            # caddy, signaling, coturn all "running"
+docker compose ps            # caddy, signaling, coturn, postgres all "running"
 docker compose logs -f caddy # watch for the Let's Encrypt cert being issued
 ```
+
+`signaling` applies every `migrations/*.sql` file (in order) against `postgres` on every
+boot — idempotent, so this is safe on every redeploy, not just the first one. If
+`signaling` crash-loops with `ENOENT` reading `/app/migrations`, the image's Dockerfile
+lost its `COPY migrations/ ./migrations/` step (only `dist/` is copied otherwise).
 
 **Caddy ACME requirements:** the FQDN must resolve publicly to this VPS, and inbound
 `:80` **and** `:443` must be open (step 1). Caddy answers the ACME HTTP-01 challenge
