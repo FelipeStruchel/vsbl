@@ -40,18 +40,29 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
   já aplica o schema sozinho no boot). `docs/superpowers/specs/2026-09-23-session-lifecycle-design.md`,
   `docs/superpowers/plans/2026-09-23-session-lifecycle.md`.
 
+- **Spec 3 — App desktop como participante completo** (2026-09-23) — papel fixo de
+  host/apresentador removido, virou sinal vivo `start-sharing`/`stop-sharing` que qualquer
+  peer conectado liga/desliga a qualquer momento; desktop ganha um grid (modo expandido)
+  pra ver todo mundo compartilhando, modo compacto preservado como opção deliberadamente
+  mínima; username por sessão editável; deep link (`vsbl://`) registrado no Windows, com
+  fallback visível na página de sala do `web/`. No `web/`, o fluxo de host existente foi
+  rewired pro sinal novo sem mudar UX, e o viewer passou a lidar com apresentadores
+  aparecendo/sumindo dinamicamente — só o botão de "virar apresentador no meio da sessão"
+  ficou de fora, movido pro restyle (ver "Em andamento" abaixo).
+  `docs/superpowers/specs/2026-09-23-desktop-full-participant-design.md`,
+  `docs/superpowers/plans/2026-09-23-desktop-full-participant.md`.
+
 ## Em andamento
 
-- **Spec 3 — App desktop como participante completo** (design escrito 2026-09-23, aguardando
-  sua revisão). Absorve o "multi-apresentador permanente" abaixo: qualquer peer conectado
-  liga/desliga sua própria transmissão a qualquer momento (sem papel fixo de host), o
-  desktop ganha um grid (modo expandido) pra ver todo mundo compartilhando, o modo compacto
-  vira uma opção deliberadamente mínima (nunca mostra os outros). Inclui username por sessão
-  e deep link (`vsbl://`) pra abrir o app direto de um link de sala. No `web/`, o fluxo de
-  host que já existe continua funcionando (rewired pro sinal novo), o viewer ganha tiles
-  dinâmicas — só o botão de "virar apresentador no meio da sessão" pra quem entrou como
-  viewer fica pro restyle.
-  `docs/superpowers/specs/2026-09-23-desktop-full-participant-design.md`.
+- **Restyle do `web/`** (design escrito 2026-09-23, aguardando implementação) — migração
+  de `web/` pra React 19 (mesma versão do desktop), identidade visual completa (tokens,
+  Rubik, cores por sala) alcançando landing/gate/sala ao vivo, layout da sala vira grid
+  tela cheia + barra de controles flutuante (não o painel de duas colunas do desktop),
+  responsivo com mobile tratado como viewer-only por design (compartilhar tela em
+  navegador mobile não é confiável — decisão definitiva, não adiamento). Inclui a peça que
+  a spec 3 deixou de fora: botão "Compartilhar" pra quem entrou só assistindo virar
+  apresentador, reaproveitando o mesmo gate de qualidade/fps de quem cria a sala.
+  `docs/superpowers/specs/2026-09-23-web-frontend-restyle-design.md`.
 
 ## Investigação aberta (não é spec, é bug)
 
@@ -68,11 +79,6 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
 
 ## Depois da spec 3
 
-- **Restyle completo do `web/`** — decidido explicitamente pra vir depois da spec 3, não
-  antes: a spec 3 é quem define a base de UI/identidade final (a linguagem visual do
-  desktop, já mais atual, dita o restyle — não o contrário). Quando vier, herda a estrutura
-  de sala/participantes/username já estabelecida na spec 3, incluindo o botão de
-  compartilhar no navegador (protocolo já pronto desde a spec 3, só falta a UI).
 - **Expulsar alguém da sala** — a spec 3 já prepara o terreno (`rooms.owner_session_id`),
   mas a ação em si fica de fora por enquanto.
 - **Deep link em outras plataformas** — spec 3 cobre só Windows (única plataforma do app
@@ -83,5 +89,4 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
 - Addon nativo de áudio em Rust (hoje é C++, ~700 linhas, `desktop/native/`).
 - Reescrita da captura sem Chromium (spike com a lib `scap`, avaliado e descartado por
   enquanto — sem suporte a áudio, e trocar o motor inteiro é desproporcional pro ganho).
-- Restyle completo do `web/` (hoje só ganhou favicon e os tokens compartilhados na spec 1).
 - Áudio quando nenhum app de comunicação está rodando pra excluir (hoje nem tenta).
