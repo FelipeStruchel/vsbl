@@ -35,3 +35,39 @@ input:focus, select:focus, button:focus-visible {
 }
 
 label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
+
+/* ---------- Landing ---------- */
+
+.landing {
+  max-width: 380px;
+  margin: 15vh auto 0;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+.landing__stripe {
+  display: flex;
+  height: 5px;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+.landing__stripe span { flex: 1; }
+.landing h1 {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 2.4rem;
+  letter-spacing: -0.02em;
+}
+.landing__tag { color: var(--muted); font-size: .85rem; margin-bottom: 8px; }
+.landing__primary {
+  background: var(--accent);
+  color: var(--base);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.landing__divider { color: var(--muted); font-size: .75rem; margin: 4px 0; }
+.landing__download { color: var(--muted); font-size: .8rem; margin-top: 12px; }
+.landing__download a { color: var(--room-ceu); }
