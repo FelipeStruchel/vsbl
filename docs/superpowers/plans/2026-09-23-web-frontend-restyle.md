@@ -674,7 +674,10 @@ verified manually in Task 13.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createStore } from "../src/state/store.js";
 
-const handlers: Record<string, (m: any) => void> = {};
+// (...args: any[]) rather than (m: any) so zero-arg callbacks
+// (onConnect/onReconnect) can be invoked below without a strict-mode arity
+// mismatch -- Signaling's real onConnect/onReconnect take no payload.
+const handlers: Record<string, (...args: any[]) => void> = {};
 const signalingInstance = {
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -690,7 +693,13 @@ const signalingInstance = {
 };
 
 vi.mock("../src/signaling.js", () => ({
-  Signaling: vi.fn().mockImplementation(() => signalingInstance),
+  // Must be a real `function`, not an arrow function: Vitest 4's mock
+  // constructor path uses Reflect.construct(implementation, ...), and arrow
+  // functions have no [[Construct]] -- an arrow here throws "is not a
+  // constructor" on every `new Signaling(...)` (@vitest/spy/dist/index.js).
+  Signaling: vi.fn().mockImplementation(function () {
+    return signalingInstance;
+  }),
 }));
 
 vi.mock("../src/host.js", () => ({
@@ -706,6 +715,32 @@ vi.mock("../src/host.js", () => ({
 
 import { createSession } from "../src/services/session.js";
 import * as host from "../src/host.js";
+
+// jsdom implements no WebRTC APIs at all (no global RTCPeerConnection) --
+// PeerHub is deliberately left unmocked in this suite (its internals are
+// Review Focus items #3/#4, verified manually against a real browser in
+// Task 13), so the "already sharing" reconnect test below drives a real
+// PeerHub into a real RTCPeerConnection via room-joined's re-offer branch.
+// This stub is just enough surface for PeerHub.offer() to resolve instead
+// of throwing inside a fire-and-forget call (which would otherwise surface
+// as an unhandled rejection and fail the whole run) -- it asserts nothing
+// about connection behavior.
+class FakeRTCPeerConnection {
+  onicecandidate: ((e: any) => void) | null = null;
+  ontrack: ((e: any) => void) | null = null;
+  onconnectionstatechange: (() => void) | null = null;
+  connectionState = "new";
+  localDescription: any = null;
+  constructor(_config: any) {}
+  getSenders() { return [] as any[]; }
+  addTrack() {}
+  getTransceivers() { return [] as any[]; }
+  async createOffer() { return {} as any; }
+  async setLocalDescription() {}
+  async getStats() { return new Map(); }
+  close() {}
+}
+(globalThis as any).RTCPeerConnection = FakeRTCPeerConnection;
 
 const QUALITY_1080P = { id: "1080p", label: "Full HD (1080p)", width: 1920, height: 1080 };
 
@@ -748,6 +783,10 @@ describe("createSession", () => {
     (host.getActiveStream as any).mockReturnValue({
       getVideoTracks: () => [{}],
       getAudioTracks: () => [],
+      // room-joined's reconnect-mid-share branch calls the real (unmocked)
+      // PeerHub.offer(), which reads stream.getTracks() -- needed on this
+      // fake stream too, unlike the other tests' fakes which never reach it.
+      getTracks: () => [],
     });
     const store = createStore();
     store.patch({ selfSharing: true });
@@ -812,7 +851,12 @@ describe("createSession", () => {
   it("stopSharing does not close connections to peers who are sending me their own stream", () => {
     const store = createStore();
     store.updatePeer("p1", { stream: {} as MediaStream, sharing: true });
-    createSession(store, "client-1").stopSharing();
+    // `signaling` is only created by joinRoom() (see services/session.ts and
+    // its desktop counterpart) -- join first so stopSharing() has a live
+    // socket to announce on, same as any real caller of this API.
+    const session = createSession(store, "client-1");
+    session.joinRoom("menta-sofa");
+    session.stopSharing();
     // The peer's inbound stream must survive -- only my own capture and
     // announcement stop (spec 3: "parar de compartilhar mantém a pessoa na
     // sala, vendo os outros").
