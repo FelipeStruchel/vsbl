@@ -222,6 +222,34 @@ if (!window.matchMedia) {
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
 }
+
+// This Node runtime's own native, experimental `localStorage` global
+// activates without a configured backing file ("--localstorage-file was
+// provided without a valid path"), which shadows jsdom's Storage
+// implementation entirely -- both the bare `localStorage` identifier and
+// `window.localStorage` end up with no working methods at all (confirmed:
+// `typeof window.localStorage.getItem` is `undefined`, not a thrown
+// SecurityError). Any component that reads/writes localStorage --
+// `username.ts`, `client-id.ts`, and anything that calls them, like
+// `Room.tsx`'s saved-username effect -- needs a real, working
+// implementation. Install one globally, the same shape
+// `test/client-id.test.ts` already installs locally for itself.
+class FakeStorage implements Storage {
+  private data = new Map<string, string>();
+  get length(): number { return this.data.size; }
+  getItem(key: string): string | null { return this.data.get(key) ?? null; }
+  setItem(key: string, value: string): void { this.data.set(key, String(value)); }
+  removeItem(key: string): void { this.data.delete(key); }
+  clear(): void { this.data.clear(); }
+  key(index: number): string | null { return [...this.data.keys()][index] ?? null; }
+}
+const fakeStorage = new FakeStorage();
+(globalThis as unknown as { localStorage: Storage }).localStorage = fakeStorage;
+(window as unknown as { localStorage: Storage }).localStorage = fakeStorage;
+
+afterEach(() => {
+  fakeStorage.clear();
+});
 ```
 
 - [ ] **Step 7: Create `web/test/helpers/matchMedia.ts`**
@@ -2749,7 +2777,7 @@ git commit -m "feat(web): add LiveRoom -- composes grid, controls bar, people ch
 ```tsx
 // web/test/App.test.tsx
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { createStore } from "../src/state/store.js";
 import { App } from "../src/app/App.js";
 import type { SessionApi } from "../src/services/session.js";
@@ -2769,6 +2797,7 @@ function fakeSession(overrides: Partial<SessionApi> = {}): SessionApi {
 
 describe("App", () => {
   afterEach(() => {
+    mockMatchMedia(false); // undo any test's mockMatchMedia(true) -- desktop is the default
     history.pushState(null, "", "/");
   });
 
@@ -2801,7 +2830,7 @@ describe("App", () => {
     history.pushState(null, "", "/room/menta-sofa");
     render(<App store={store} session={fakeSession()} />);
     // Simulates what session.joinRoom's real room-joined handler does (Task 3).
-    store.patch({ entered: true, isOwner: true, shareSetupOpen: true, shareSetupCancelable: false });
+    act(() => { store.patch({ entered: true, isOwner: true, shareSetupOpen: true, shareSetupCancelable: false }); });
     expect(screen.getByText("Configurar compartilhamento")).toBeInTheDocument();
     expect(screen.queryByText("Cancelar")).not.toBeInTheDocument();
   });
@@ -2815,7 +2844,7 @@ describe("App", () => {
     const store = createStore();
     history.pushState(null, "", "/room/menta-sofa");
     render(<App store={store} session={fakeSession()} />);
-    store.patch({ entered: true, isOwner: true, shareSetupOpen: true, shareSetupCancelable: false });
+    act(() => { store.patch({ entered: true, isOwner: true, shareSetupOpen: true, shareSetupCancelable: false }); });
     expect(screen.queryByText("Configurar compartilhamento")).not.toBeInTheDocument();
     expect(screen.getByText("👤 1")).toBeInTheDocument();
   });
@@ -2824,7 +2853,7 @@ describe("App", () => {
     const store = createStore();
     history.pushState(null, "", "/room/menta-sofa");
     render(<App store={store} session={fakeSession()} />);
-    store.patch({ entered: true, isOwner: false });
+    act(() => { store.patch({ entered: true, isOwner: false }); });
     expect(screen.getByText("👤 1")).toBeInTheDocument();
   });
 
@@ -2832,7 +2861,7 @@ describe("App", () => {
     const store = createStore();
     history.pushState(null, "", "/room/menta-sofa");
     render(<App store={store} session={fakeSession()} />);
-    store.patch({ entered: true, isOwner: false });
+    act(() => { store.patch({ entered: true, isOwner: false }); });
     fireEvent.click(screen.getByText("Compartilhar"));
     expect(screen.getByText("Configurar compartilhamento")).toBeInTheDocument();
     expect(screen.getByText("Cancelar")).toBeInTheDocument();
@@ -2842,7 +2871,7 @@ describe("App", () => {
     const store = createStore();
     history.pushState(null, "", "/room/menta-sofa");
     render(<App store={store} session={fakeSession()} />);
-    store.patch({ entered: true, isOwner: false });
+    act(() => { store.patch({ entered: true, isOwner: false }); });
     fireEvent.click(screen.getByText("Compartilhar"));
     fireEvent.click(screen.getByText("Cancelar"));
     expect(screen.getByText("👤 1")).toBeInTheDocument();
@@ -2853,7 +2882,7 @@ describe("App", () => {
     const session = fakeSession();
     history.pushState(null, "", "/room/menta-sofa");
     render(<App store={store} session={session} />);
-    store.patch({ gateStep: "password" });
+    act(() => { store.patch({ gateStep: "password" }); });
     fireEvent.change(screen.getByPlaceholderText("senha"), { target: { value: "s3cr3t" } });
     fireEvent.click(screen.getByText("Entrar"));
     expect(session.retryWithPassword).toHaveBeenCalledWith("s3cr3t");
