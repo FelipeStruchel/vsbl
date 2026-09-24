@@ -54,15 +54,21 @@ isso aqui é só "onde estamos e pra onde vamos", pra sobreviver a reinícios de
 
 ## Em andamento
 
-- **Restyle do `web/`** (design escrito 2026-09-23, aguardando implementação) — migração
-  de `web/` pra React 19 (mesma versão do desktop), identidade visual completa (tokens,
-  Rubik, cores por sala) alcançando landing/gate/sala ao vivo, layout da sala vira grid
-  tela cheia + barra de controles flutuante (não o painel de duas colunas do desktop),
-  responsivo com mobile tratado como viewer-only por design (compartilhar tela em
-  navegador mobile não é confiável — decisão definitiva, não adiamento). Inclui a peça que
-  a spec 3 deixou de fora: botão "Compartilhar" pra quem entrou só assistindo virar
-  apresentador, reaproveitando o mesmo gate de qualidade/fps de quem cria a sala.
-  `docs/superpowers/specs/2026-09-23-web-frontend-restyle-design.md`.
+- **Restyle do `web/`** (implementado 2026-09-23/24, falta só a verificação manual) —
+  migração completa de `web/` pra React 19 (mesma versão do desktop), identidade visual
+  completa (tokens, Rubik, cores por sala) alcançando landing/gate/sala ao vivo, layout da
+  sala em grid tela cheia + barra de controles flutuante (não o painel de duas colunas do
+  desktop), responsivo com mobile tratado como viewer-only por design (compartilhar tela
+  em navegador mobile não é confiável — decisão definitiva, não adiamento). Inclui a peça
+  que a spec 3 deixou de fora: botão "Compartilhar" pra quem entrou só assistindo virar
+  apresentador, reaproveitando o mesmo gate de qualidade/fps de quem cria a sala. 12 tasks
+  via subagentes + revisão final (achou e corrigiu 1 bug Critical antes de fechar: estado
+  da sala não resetava ao trocar de sala na mesma aba pelo botão voltar). 107 testes,
+  `tsc`/`build` limpos. Falta rodar a checklist manual da Task 13 (prompt real de
+  compartilhar tela, resize de navegador de verdade, dispositivo mobile real — coisas que
+  teste automatizado não alcança) antes de considerar pronto pra deploy.
+  `docs/superpowers/specs/2026-09-23-web-frontend-restyle-design.md`,
+  `docs/superpowers/plans/2026-09-23-web-frontend-restyle.md`.
 
 ## Investigação aberta (não é spec, é bug)
 
