@@ -112,7 +112,7 @@ Vitest 4 + `@testing-library/react` + `@testing-library/jest-dom` + jsdom.
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^4.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
     "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
     "vite": "^8.2.2",
@@ -303,6 +303,8 @@ Disposable scaffolding — replaced wholesale by Task 12, not extended increment
 
 ```tsx
 // web/src/app/App.tsx
+import type { JSX } from "react";
+
 export function App(): JSX.Element {
   return <h1>vsbl</h1>;
 }
@@ -1319,7 +1321,7 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/Landing.tsx
-import { useState } from "react";
+import { useState, type JSX } from "react";
 import { useIsMobile } from "../app/useIsMobile.js";
 
 export interface LandingProps {
@@ -1554,7 +1556,7 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/RoomGate.tsx
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 
 export interface RoomGateProps {
   roomName: string;
@@ -1740,7 +1742,7 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/ShareSetupGate.tsx
-import { useState } from "react";
+import { useState, type JSX } from "react";
 import { QUALITY_PRESETS, DEFAULT_QUALITY_ID, FPS_OPTIONS, DEFAULT_FPS, findQualityPreset } from "../quality.js";
 import type { QualityPreset } from "../quality.js";
 
@@ -1920,6 +1922,8 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/ControlsBar.tsx
+import type { JSX } from "react";
+
 export interface ControlsBarProps {
   isMobile: boolean;
   selfSharing: boolean;
@@ -2112,7 +2116,7 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/Grid.tsx
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type JSX } from "react";
 import type { RemotePeer } from "../state/store.js";
 import { attachStream } from "../viewer.js";
 
@@ -2310,6 +2314,7 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/ParticipantsPanel.tsx
+import type { JSX } from "react";
 import type { RemotePeer } from "../state/store.js";
 
 const STATE_LABEL: Record<RTCPeerConnectionState, string> = {
@@ -2525,7 +2530,7 @@ Expected: FAIL — module doesn't exist.
 
 ```tsx
 // web/src/views/LiveRoom.tsx
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { useIsMobile } from "../app/useIsMobile.js";
 import { Grid } from "./Grid.js";
@@ -2822,7 +2827,7 @@ callbacks or routing.
 
 ```tsx
 // web/src/app/Room.tsx
-import { useEffect, useState } from "react";
+import { useEffect, useState, type JSX } from "react";
 import { useAppState } from "../state/useAppState.js";
 import { useIsMobile } from "./useIsMobile.js";
 import { roomIdentity } from "../brand/room-identity.js";
@@ -2917,6 +2922,7 @@ export function Room({ store, session, slug }: RoomProps): JSX.Element {
 
 ```tsx
 // web/src/app/App.tsx
+import type { JSX } from "react";
 import { useLocation } from "./useLocation.js";
 import { parseRoom, genSlug } from "../ice.js";
 import { Landing } from "../views/Landing.js";
