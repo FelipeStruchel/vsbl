@@ -71,3 +71,20 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; colo
 .landing__divider { color: var(--muted); font-size: .75rem; margin: 4px 0; }
 .landing__download { color: var(--muted); font-size: .8rem; margin-top: 12px; }
 .landing__download a { color: var(--room-ceu); }
+
+/* ---------- RoomGate ---------- */
+
+.room-gate {
+  max-width: 380px;
+  margin: 15vh auto 0;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+.room-gate__room { color: var(--muted); font-size: .9rem; }
+.room-gate form { display: flex; flex-direction: column; gap: 10px; }
+.room-gate__hint { color: var(--muted); font-size: .75rem; }
+.room-gate__error { color: var(--reconnecting); font-size: .85rem; }
+.room-gate__open-app { margin-top: 8px; font-size: .8rem; }
