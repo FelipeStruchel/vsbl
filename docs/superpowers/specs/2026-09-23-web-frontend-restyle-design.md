@@ -127,18 +127,23 @@ link de download continuam visíveis.
 
 Username (pré-preenchido de `username.ts`) + prompt de senha quando o servidor rejeita o
 join. Tela cheia centralizada, mesma linguagem visual da landing — não é mais um painel
-lateral sobre os tiles (não existe mais coluna lateral, ver §4.4). Ao confirmar, entra na
-sala como espectador (não começa a compartilhar automaticamente — isso é uma ação
-separada, ver §4.3), cai direto no grid ao vivo.
+lateral sobre os tiles (não existe mais coluna lateral, ver §4.4). Sempre o primeiro passo
+pra qualquer um que chega em `/room/:slug` — inclusive quem acabou de clicar "Criar sala"
+na landing, mesmo comportamento de hoje (`renderRoomShell`'s `#gate`). Ao confirmar, entra
+na sala como espectador (não começa a compartilhar automaticamente — isso é uma ação
+separada, ver §4.3), cai direto no grid ao vivo — a menos que seja o dono recém-criando a
+sala, caso em que `ShareSetupGate` abre em seguida (mesma sequência de hoje).
 
 ### 4.3 `ShareSetupGate` — qualidade/fps
 
 Mesmo conteúdo de hoje (`renderHostSetup`): seletor de qualidade com aviso quando aplicável,
-seletor de fps, botão de confirmar. Dois pontos de entrada, mesmo componente:
+seletor de fps, botão de confirmar — sem campo de username (esse já foi resolvido pelo
+`RoomGate` antes desta tela existir, pros dois pontos de entrada abaixo). Dois pontos de
+entrada, mesmo componente:
 
-1. **Criar sala**: landing → `ShareSetupGate` direto (pula `RoomGate`, quem cria não
-   precisa "entrar" numa sala que ele mesmo está criando) → `getDisplayMedia` → grid ao
-   vivo, já compartilhando.
+1. **Criar sala**: landing → `RoomGate` (username) → `room-joined` confirma que é o dono e
+   ainda não está compartilhando → `ShareSetupGate` abre automaticamente → `getDisplayMedia`
+   → grid ao vivo, já compartilhando. Mesma sequência de hoje, só a casca visual muda.
 2. **Compartilhar em sala já em andamento**: `LiveRoom` → botão "Compartilhar" na barra de
    controles → `ShareSetupGate` (mesmo componente, mesmas props) → `getDisplayMedia` →
    `start-sharing`, sem sair da sala nem recarregar a página.
@@ -205,9 +210,18 @@ seguir os tokens novos.
   `ShareSetupGate` (testado uma vez, usado a partir dos dois pontos de entrada),
   `Grid`/`GridTile` (renderiza uma tile por peer compartilhando, remove ao parar),
   `ParticipantsPanel` (abre/fecha, lista reflete `peerInfo`).
-- **`services/session.ts`**: os testes que hoje cobrem o comportamento de `main.ts`
-  (reconexão, múltiplos apresentadores dinâmicos, troca de fonte) migram pra cobrir a
-  nova API do service, sem perder cobertura.
+- **`app/App.tsx` (composição)**: testado com um `SessionApi` falso (`vi.fn()` por método),
+  mesmo padrão de `desktop/test/App.test.tsx` — confirma que cada ação da UI chama o método
+  certo do service e que o estado resultante renderiza a view certa.
+- **`services/session.ts`**: nem `main.ts` hoje, nem o `services/session.ts` do desktop têm
+  um teste cobrindo o socket/WebRTC real — só os módulos puros que eles usam
+  (`retry-scheduler`, `ice`, `client-id`) têm suíte própria. Esta spec vai um pouco além
+  desse precedente: `Signaling` é uma classe exportada comum, então dá pra mockar sua
+  construção (`vi.mock`) e disparar `room-joined`/`peer-joined`/`error-msg` manualmente,
+  testando a orquestração real (reconexão durante compartilhamento, reenvio de senha,
+  peer chegando depois de eu já estar transmitindo) sem precisar de um socket de verdade.
+  `PeerHub`/`RTCPeerConnection` continuam fora do que vale a pena mockar aqui — esses
+  cenários ficam para a verificação manual.
 - **Módulos inalterados** (`signaling`, `rtc`, `ice`, `protocol`, `quality`, `brand`):
   suites existentes continuam passando sem alteração — não são tocados por esta spec.
 - **Verificação manual** (não automatizável): fluxo completo num navegador desktop e num
