@@ -1,8 +1,8 @@
 {
   "name": "vsbl-desktop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
-  "description": "vsbl native Windows host app: screen + system-audio capture with single-app exclusion, using the existing web/ signaling and WebRTC layer.",
+  "description": "vsbl — compartilhamento de tela P2P",
   "author": "Felipe Struchel",
   "main": "main/index.js",
   "scripts": {
