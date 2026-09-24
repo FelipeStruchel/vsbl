@@ -100,6 +100,54 @@ describe("App", () => {
     expect(screen.getByText("👤 1")).toBeInTheDocument();
   });
 
+  it("leaving a room via back navigation, then joining a different room, shows RoomGate (not a stale LiveRoom) and calls joinRoom for the new room", () => {
+    // Final review Critical #1: store.entered (and the rest of the
+    // room-scoped slice) used to leak from room A into room B because the
+    // single Store instance is shared across every Room mount and was
+    // never reset on unmount/remount.
+    const store = createStore();
+    const session = fakeSession();
+    history.pushState(null, "", "/room/room-a");
+    render(<App store={store} session={session} />);
+    // Simulates what session.joinRoom's real room-joined handler does for
+    // room A (Task 3), same pattern as this file's other tests.
+    act(() => { store.patch({ entered: true, isOwner: false }); });
+    expect(screen.getByText("👤 1")).toBeInTheDocument();
+
+    // Browser Back button: pathname becomes "/", App swaps Room -> Landing,
+    // unmounting Room. Matches useLocation.test.tsx's own popstate pattern.
+    act(() => {
+      history.pushState(null, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(screen.getByText("Criar sala")).toBeInTheDocument();
+
+    // From Landing, join a *different* room B.
+    fireEvent.change(screen.getByLabelText("código da sala"), { target: { value: "room-b" } });
+    fireEvent.click(screen.getByText("Entrar"));
+
+    // Must land on RoomGate for room B, not a stale LiveRoom still showing
+    // room A's leftover peers/state.
+    expect(screen.getByText("Entrar na sala")).toBeInTheDocument();
+    expect(screen.queryByText("👤 1")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Entrar na sala"));
+    expect(session.joinRoom).toHaveBeenCalledTimes(1);
+    expect(session.joinRoom).toHaveBeenCalledWith("room-b", undefined, undefined);
+  });
+
+  it("renders state.error as a visible banner regardless of which gate is showing", () => {
+    // Final review Important #2: state.error was written by session.ts but
+    // never rendered by any view.
+    const store = createStore();
+    history.pushState(null, "", "/room/menta-sofa");
+    render(<App store={store} session={fakeSession()} />);
+    // RoomGate is showing (store.entered is still false) -- matches the
+    // "sala cheia" case from session.ts's error-msg handler.
+    act(() => { store.patch({ error: "sala cheia" }); });
+    expect(screen.getByText("sala cheia")).toBeInTheDocument();
+  });
+
   it("submitting the password form calls session.retryWithPassword", () => {
     const store = createStore();
     const session = fakeSession();

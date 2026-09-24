@@ -72,6 +72,24 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; colo
 .landing__download { color: var(--muted); font-size: .8rem; margin-top: 12px; }
 .landing__download a { color: var(--room-ceu); }
 
+/* ---------- Room (error banner, reachable from any of the three views) ---------- */
+
+.room-error {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  max-width: min(90vw, 380px);
+  padding: 6px 14px;
+  border-radius: var(--radius-btn);
+  background: var(--panel);
+  border: 1px solid var(--reconnecting);
+  color: var(--reconnecting);
+  font-size: .85rem;
+  text-align: center;
+}
+
 /* ---------- RoomGate ---------- */
 
 .room-gate {

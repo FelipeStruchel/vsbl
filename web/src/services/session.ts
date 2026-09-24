@@ -80,6 +80,12 @@ export function createSession(store: Store, clientId: string): SessionApi {
   });
 
   function joinRoom(slug: string, password?: string, username?: string): void {
+    // Clears any error left over from a previous attempt on this same Room
+    // mount (e.g. "sala cheia") -- without this, a successful retry would
+    // leave the old error banner on screen forever (final review Important
+    // #2). A room change entirely (different slug) also clears it via
+    // Room.tsx's own mount-effect reset; this covers the same-room retry.
+    store.patch({ error: null });
     currentSlug = slug;
     currentPassword = password;
     currentUsername = username;
@@ -176,11 +182,12 @@ export function createSession(store: Store, clientId: string): SessionApi {
   function retryWithPassword(password: string): void {
     if (!signaling || !currentSlug) return;
     currentPassword = password;
-    store.patch({ joining: true });
+    store.patch({ joining: true, error: null });
     signaling.joinRoom(currentSlug, password, currentUsername);
   }
 
   async function startSharing(quality: QualityPreset, fps: number): Promise<void> {
+    store.patch({ error: null });
     currentQuality = quality;
     currentFps = fps;
     let stream: MediaStream;
@@ -203,14 +210,24 @@ export function createSession(store: Store, clientId: string): SessionApi {
 
   async function switchSource(): Promise<void> {
     if (!hub || !currentQuality || currentFps === null) return;
-    const newTrack = await switchVideoSource({
-      width: currentQuality.width,
-      height: currentQuality.height,
-      frameRate: currentFps,
-    });
-    await hub.replaceVideoTrack(newTrack);
-    const stream = getActiveStream();
-    if (stream) store.patch({ selfStream: stream });
+    // Canceling the "choose a source" picker (or any other getDisplayMedia
+    // failure) rejects switchVideoSource -- caught here, matching the
+    // pre-restyle web/main.ts, so it becomes a logged, handled error instead
+    // of an unhandled promise rejection (final review Important #3;
+    // LiveRoom.tsx's onSwitchSource discards this promise with `void`, with
+    // no .catch of its own).
+    try {
+      const newTrack = await switchVideoSource({
+        width: currentQuality.width,
+        height: currentQuality.height,
+        frameRate: currentFps,
+      });
+      await hub.replaceVideoTrack(newTrack);
+      const stream = getActiveStream();
+      if (stream) store.patch({ selfStream: stream });
+    } catch (err) {
+      console.error("switchVideoSource failed:", err);
+    }
   }
 
   function disconnect(): void {

@@ -162,6 +162,19 @@ describe("createSession", () => {
     expect(s.gateStep).toBe("username");
   });
 
+  it("a non-password error is cleared when joinRoom is retried (final review Important #2)", () => {
+    // Without this, a stale "sala cheia" banner would survive a successful
+    // retry -- no component ever sets state.error back to null on its own.
+    const store = createStore();
+    const session = createSession(store, "client-1");
+    session.joinRoom("menta-sofa");
+    handlers["error-msg"]({ code: "room-full", message: "sala cheia" });
+    expect(store.getSnapshot().error).toBe("sala cheia");
+
+    session.joinRoom("menta-sofa");
+    expect(store.getSnapshot().error).toBeNull();
+  });
+
   it("a peer joining while I'm already sharing is recorded (offer is PeerHub's job, out of scope here)", async () => {
     const store = createStore();
     const session = createSession(store, "client-1");
@@ -191,6 +204,27 @@ describe("createSession", () => {
     expect(store.getSnapshot().peers.get("p1")?.stream).not.toBeNull();
     expect(signalingInstance.stopSharing).toHaveBeenCalledTimes(1);
     expect(store.getSnapshot().selfSharing).toBe(false);
+  });
+
+  it("switchSource catches a rejected switchVideoSource instead of throwing (final review Important #3)", async () => {
+    const store = createStore();
+    const session = createSession(store, "client-1");
+    session.joinRoom("menta-sofa", undefined, "Ana");
+    handlers["room-joined"]({
+      selfId: "self", isOwner: true, username: "Ana", roomCreated: true,
+      peers: [], iceServers: [],
+    });
+    await session.startSharing(QUALITY_1080P as any, 30);
+
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    (host.switchVideoSource as any).mockRejectedValueOnce(new Error("picker canceled"));
+
+    // Must resolve, not reject -- LiveRoom.tsx's onSwitchSource discards
+    // this promise with `void` and attaches no .catch of its own, so an
+    // unhandled rejection here would otherwise fail the whole page.
+    await expect(session.switchSource()).resolves.toBeUndefined();
+    expect(consoleError).toHaveBeenCalledWith("switchVideoSource failed:", expect.any(Error));
+    consoleError.mockRestore();
   });
 
   it("socket disconnect/reconnect drives status", () => {
