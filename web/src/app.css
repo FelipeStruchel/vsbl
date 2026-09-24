@@ -182,3 +182,39 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; colo
 @media (max-width: 639px) {
   .grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- ParticipantsPanel ---------- */
+
+.participants-panel {
+  position: fixed;
+  top: 44px;
+  right: 8px;
+  width: 240px;
+  max-height: 60vh;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  z-index: 4;
+}
+.participants-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  font-size: .85rem;
+}
+.participants-panel__header button { padding: 2px 8px; }
+.participants-panel__list { list-style: none; display: flex; flex-direction: column; }
+.participants-panel__list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  font-size: .8rem;
+  color: var(--muted);
+}
+.participants-panel__name { flex: 1; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.participants-panel__sharing { font-size: .7rem; color: var(--room-menta); }
+.participants-panel__state { font-size: .7rem; }
