@@ -3,6 +3,13 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body, #app { height: 100%; }
+html {
+  /* Chrome (unlike Opera) paints its overscroll/rubber-band bounce area
+     with html's own background, not body's -- without this, scrolling
+     past the top/bottom reveals the browser's default (light) canvas
+     instead of the page's dark background. */
+  background: var(--base);
+}
 body {
   background: var(--base);
   color: var(--text);
@@ -58,10 +65,11 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; colo
 .landing h1 {
   font-family: var(--font-display);
   font-weight: 600;
-  font-size: 2.4rem;
+  font-size: 1.75rem;
   letter-spacing: -0.02em;
 }
 .landing__tag { color: var(--muted); font-size: .85rem; margin-bottom: 8px; }
+.landing form { display: flex; flex-direction: column; gap: 10px; }
 .landing__primary {
   background: var(--accent);
   color: var(--base);
