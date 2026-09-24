@@ -140,3 +140,45 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; colo
   font-weight: 600;
 }
 .controls-bar__stop { color: var(--live); border-color: var(--live); }
+
+/* ---------- Grid (everyone currently sharing) ---------- */
+
+.grid {
+  position: absolute;
+  inset: 0;
+  padding: 8px;
+  padding-top: 40px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-auto-rows: minmax(140px, 1fr);
+  gap: 8px;
+  overflow-y: auto;
+  background: #000;
+}
+.grid--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  inset: 0;
+  padding-top: 40px;
+  color: var(--muted);
+  font-size: .9rem;
+  text-align: center;
+}
+.grid-tile { position: relative; background: #000; border-radius: 8px; overflow: hidden; min-height: 0; }
+.grid-tile video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.grid-tile__username {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .6);
+  color: var(--text);
+  font-size: .75rem;
+}
+
+@media (max-width: 639px) {
+  .grid { grid-template-columns: 1fr; }
+}
