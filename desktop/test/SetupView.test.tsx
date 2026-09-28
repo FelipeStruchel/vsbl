@@ -106,4 +106,12 @@ describe("SetupView -- pick-source mode", () => {
     fireEvent.click(screen.getByText("Compartilhar"));
     expect(onSubmitSource).toHaveBeenCalledTimes(1);
   });
+
+  it("populates the exclude-audio dropdown with detected comms apps (e.g. Discord)", async () => {
+    const store = createStore();
+    render(<SetupView store={store} mode="pick-source" onSubmitSource={() => {}} submitLabel="Compartilhar" />);
+    await waitFor(() => screen.getByText("Discord.exe"));
+    fireEvent.change(screen.getByLabelText(/excluir o áudio/i), { target: { value: "123" } });
+    expect(store.getSnapshot().excludePid).toBe(123);
+  });
 });

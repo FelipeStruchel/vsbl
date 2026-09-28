@@ -52,6 +52,7 @@ export function SetupView({
   const [joinInput, setJoinInput] = useState(initialJoinSlug ?? "");
   const [username, setUsername] = useState(state.username);
   const [password, setPassword] = useState("");
+  const [commsApps, setCommsApps] = useState<CommsApp[]>([]);
 
   useEffect(() => {
     if (initialJoinSlug) {
@@ -59,6 +60,12 @@ export function SetupView({
       setJoinInput(initialJoinSlug);
     }
   }, [initialJoinSlug]);
+
+  useEffect(() => {
+    if (mode === "pick-source") {
+      void window.vsblDesktop.listCommsApps().then(setCommsApps);
+    }
+  }, [mode]);
 
   if (mode === "entry") {
     const isJoin = entryTab === "join";
@@ -134,6 +141,11 @@ export function SetupView({
             onChange={(e) => store.patch({ excludePid: e.target.value ? Number(e.target.value) : null })}
           >
             <option value="">Nenhum</option>
+            {commsApps.map((app) => (
+              <option key={app.pid} value={app.pid}>
+                {app.exeName}
+              </option>
+            ))}
           </select>
         </label>
 
