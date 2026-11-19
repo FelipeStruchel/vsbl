@@ -184,8 +184,9 @@ recurso, quando nenhum encoder de hardware estiver disponível, com aviso na UI.
   específico por fabricante na v1.
 - **Codec:** só H.264 na v1. Todo navegador-alvo decodifica H.264; confirmar profile/level
   e PLI/TWCC contra o viewer de `web/` na Fase 2.
-- **Windows suportado:** Windows 10 build 19041 (2004) ou superior, o mesmo piso do
-  `platform-check.js` de hoje (exigência do process-loopback).
+- **Windows suportado:** build 20348 ou superior, o mesmo piso do `platform-check.js` de
+  hoje (`MIN_WINDOWS_BUILD`, exigência do process-loopback com exclusão). Corrigido: a
+  primeira versão deste documento dizia 19041, o que estava errado.
 - **Slint:** licença royalty-free para desktop existe, mas **verificar os termos** antes da
   Fase 4; incluir um mini-spike de UI (janela compacta, sempre-no-topo, atalho global, tray)
   no início da Fase 4. Se falhar, reavaliar egui.
