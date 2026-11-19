@@ -1,6 +1,6 @@
 # Desktop nativo em Rust, sem Chromium — design
 
-Data: 2026-11-19. Status: rascunho para aprovação.
+Data: 2026-11-19. Status: aprovado pelo usuário.
 
 **Entrega única.** O app nativo só sobe para produção quando estiver completo (host **e**
 viewing, paridade total). Não há release parcial "só host". O trabalho é dividido em duas
@@ -179,7 +179,8 @@ dezenas de MB, a medir) precisa caber na meta de tamanho.
   atraso simulados (ex.: 2% de perda, 80 ms de RTT) sem congelar mais que o Electron. Os
   números exatos saem da Fase 0; em caso limítrofe, o usuário decide.
 - **Encoder:** Media Foundation primeiro (cobre NVENC, AMF e QuickSync via MFT, um único
-  código). Software (OpenH264) só como fallback degradado, com aviso na UI. Sem caminho
+  código). **Sempre preferir GPU** (decisão do usuário); software (OpenH264) só como último
+recurso, quando nenhum encoder de hardware estiver disponível, com aviso na UI. Sem caminho
   específico por fabricante na v1.
 - **Codec:** só H.264 na v1. Todo navegador-alvo decodifica H.264; confirmar profile/level
   e PLI/TWCC contra o viewer de `web/` na Fase 2.
