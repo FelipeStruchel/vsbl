@@ -12,7 +12,7 @@ param(
   [int]$LossPct = 2,
   [int]$DelayMs = 40
 )
-$isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrator')
+$isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if ($Action -eq 'stop') { Get-Process clumsy -ErrorAction SilentlyContinue | Stop-Process -Force; Write-Host 'impairment stopped'; exit 0 }
 if (-not $isAdmin) { Write-Error 'Run from an elevated (Administrator) PowerShell: WinDivert loads a kernel driver.'; exit 1 }
 if (-not $VpsIp) { Write-Error '-VpsIp required (resolve vmi3248034.contaboserver.net)'; exit 1 }
