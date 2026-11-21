@@ -1,0 +1,150 @@
+//! H.264 encoding, GPU first.
+//!
+//! Policy (latency first, predictability second):
+//! * `select_encoder` always tries a Media Foundation *hardware* MFT first (NVENC / AMF / QSV),
+//!   fed D3D11 textures through an `IMFDXGIDeviceManager` — no CPU readback on that path.
+//! * Only when no hardware encoder exists (or none of them initialises) does it fall back to
+//!   OpenH264 on the CPU (`EncoderKind::Software`). `VSBL_FORCE_SOFTWARE_ENCODER=1` forces it.
+//! * Always low latency: no B-frames, `CODECAPI_AVLowLatencyMode`, constant bitrate, a long GOP
+//!   with keyframes on demand only. Output is Annex B (SPS/PPS in front of every keyframe).
+
+pub mod software;
+
+#[cfg(windows)]
+mod mf;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EncoderConfig {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate_bps: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncoderKind {
+    Hardware,
+    Software,
+}
+
+/// One encoded access unit, Annex B (start-code delimited NAL units).
+#[derive(Debug, Clone)]
+pub struct EncodedUnit {
+    pub data: Vec<u8>,
+    pub keyframe: bool,
+    /// Capture timestamp of the source frame (`VideoFrame::qpc_us`), microseconds.
+    pub pts_us: u64,
+}
+
+/// GOP length used by every backend: long, keyframes come on demand (`request_keyframe`).
+pub(crate) fn gop_frames(fps: u32) -> u32 {
+    fps.max(1).saturating_mul(30)
+}
+
+// ---------- Annex B helpers (platform independent) ----------
+
+/// NAL unit types (`nal_unit_type`) of every NAL in an Annex B buffer, in order.
+pub fn annexb_nal_types(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 3 < data.len() {
+        if data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1 {
+            out.push(data[i + 3] & 0x1f);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// True when the access unit contains an IDR slice (NAL type 5).
+pub fn annexb_is_keyframe(data: &[u8]) -> bool {
+    annexb_nal_types(data).contains(&5)
+}
+
+/// Makes sure a keyframe carries SPS (7) and PPS (8): prepends `header` (Annex B SPS+PPS) when
+/// the encoder omitted them. Non-keyframes are left alone.
+pub fn ensure_parameter_sets(data: Vec<u8>, header: &[u8]) -> Vec<u8> {
+    if header.is_empty() {
+        return data;
+    }
+    let types = annexb_nal_types(&data);
+    if !types.contains(&5) || types.contains(&7) {
+        return data;
+    }
+    let mut out = Vec::with_capacity(header.len() + data.len());
+    out.extend_from_slice(header);
+    out.extend_from_slice(&data);
+    out
+}
+
+#[cfg(windows)]
+pub use win::*;
+
+#[cfg(windows)]
+mod win {
+    use super::*;
+    use crate::video::VideoFrame;
+    use crate::CaptureError;
+
+    pub trait VideoEncoder: Send {
+        fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<EncodedUnit>, CaptureError>;
+        fn set_bitrate(&mut self, bps: u32);
+        fn request_keyframe(&mut self);
+        fn kind(&self) -> EncoderKind;
+        /// Human readable encoder identity (MFT friendly name + vendor, or "OpenH264").
+        fn name(&self) -> String {
+            String::new()
+        }
+    }
+
+    /// Hardware MFT first; software (OpenH264) only when no hardware encoder is usable.
+    pub fn select_encoder(cfg: &EncoderConfig) -> Result<Box<dyn VideoEncoder>, CaptureError> {
+        if cfg.width == 0 || cfg.height == 0 || cfg.fps == 0 || cfg.bitrate_bps == 0 {
+            return Err(CaptureError::Unsupported(format!("configuração de encoder inválida: {cfg:?}")));
+        }
+        let forced = std::env::var("VSBL_FORCE_SOFTWARE_ENCODER").map(|v| v == "1").unwrap_or(false);
+        if !forced {
+            match crate::encoder::mf::MfEncoder::probe(cfg) {
+                Ok(e) => return Ok(Box::new(e)),
+                Err(e) => eprintln!("vsbl-capture: sem encoder H.264 por hardware ({e}); usando OpenH264"),
+            }
+        }
+        Ok(Box::new(software::SoftwareEncoder::new(cfg)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SPS: &[u8] = &[0, 0, 0, 1, 0x67, 1, 2];
+    const PPS: &[u8] = &[0, 0, 0, 1, 0x68, 3];
+    const IDR: &[u8] = &[0, 0, 1, 0x65, 9, 9];
+    const P: &[u8] = &[0, 0, 0, 1, 0x41, 9];
+
+    #[test]
+    fn nal_types_found_with_both_start_code_lengths() {
+        let mut d = SPS.to_vec();
+        d.extend_from_slice(PPS);
+        d.extend_from_slice(IDR);
+        assert_eq!(annexb_nal_types(&d), vec![7, 8, 5]);
+        assert!(annexb_is_keyframe(&d));
+        assert!(!annexb_is_keyframe(P));
+    }
+
+    #[test]
+    fn parameter_sets_prepended_only_when_missing_on_keyframes() {
+        let mut header = SPS.to_vec();
+        header.extend_from_slice(PPS);
+        let out = ensure_parameter_sets(IDR.to_vec(), &header);
+        assert_eq!(annexb_nal_types(&out), vec![7, 8, 5]);
+        // already has SPS: untouched
+        assert_eq!(ensure_parameter_sets(out.clone(), &header), out);
+        // delta frame: untouched
+        assert_eq!(ensure_parameter_sets(P.to_vec(), &header), P.to_vec());
+        // no header known: untouched
+        assert_eq!(ensure_parameter_sets(IDR.to_vec(), &[]), IDR.to_vec());
+    }
+}
