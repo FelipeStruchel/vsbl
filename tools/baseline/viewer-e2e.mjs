@@ -27,6 +27,7 @@ import { writeFileSync, createWriteStream, existsSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { decodeBands } from './bands.mjs';
+import { buildBudget, statsDelta } from './budget.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -50,7 +51,12 @@ const captureMode = opt('capture', 'window'); // window: capture the host page w
 // Outer size that yields a 1920x1080 capture (WGC window capture excludes the 7 px side / 1 px top / 7 px bottom frame).
 const winW = Number(opt('win-w', 1934)), winH = Number(opt('win-h', 1088));
 const stripFrac = Number(opt('strip-frac', 96 / 1080));
-const extraSpikeArgs = (opt('spike-args', '') || '').split(' ').filter(Boolean);
+const traceOn = flag('trace');
+if (opt('exp', null)) process.env.VSBL_EXP = opt('exp', ''); // encoder/capture experiment switches, see vsbl-capture exp()
+const hostTitle = opt('host-title', 'vsbl-bench-host'); // must NOT match any window the user may have open (substring match in the spike)
+const viewerHint = opt('viewer-hint', ''); // '' | playout | jbt | both : experiment only, injected into the page, web/src is untouched
+const traceOut = opt('trace-out', null);
+const extraSpikeArgs = (opt('spike-args', '') || '').split(/[ ,]/).filter(Boolean);
 const ext = process.platform === 'win32' ? '.exe' : '';
 const repoRoot = path.resolve(here, '..', '..');
 const spikesRoot = process.env.VSBL_SPIKES || path.join(repoRoot, 'desktop-rs', 'spikes');
@@ -120,7 +126,11 @@ const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 // Wraps RTCPeerConnection so the page can read stats from the app's own connections.
 const PC_HOOK = `(() => {
   const Orig = window.RTCPeerConnection; window.__pcs = [];
-  window.RTCPeerConnection = function (...a) { const pc = new Orig(...a); window.__pcs.push(pc); return pc; };
+  window.RTCPeerConnection = function (...a) { const pc = new Orig(...a); window.__pcs.push(pc);
+    pc.addEventListener('track', (e) => { const h = window.__hint; if (!h || e.track.kind !== 'video') return;
+      if (h === 'playout' || h === 'both') { try { e.receiver.playoutDelayHint = 0; } catch {} }
+      if (h === 'jbt' || h === 'both') { try { e.receiver.jitterBufferTarget = 0; } catch {} } });
+    return pc; };
   window.RTCPeerConnection.prototype = Orig.prototype;
   Object.setPrototypeOf(window.RTCPeerConnection, Orig);
 })();`;
@@ -175,6 +185,7 @@ async function openViewer(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
   const page = await ctx.newPage();
   await page.addInitScript(PC_HOOK);
+  if (viewerHint) await page.addInitScript(`window.__hint = ${JSON.stringify(viewerHint)};`);
   page.on('console', (m) => { if (flag('debug') || m.type() === 'error') console.error(`[viewer console ${m.type()}]`, m.text().slice(0, 300)); });
   page.on('pageerror', (e) => console.error('[viewer pageerror]', String(e).slice(0, 300)));
   page.on('request', (r) => { if (flag('debug') && r.url().includes('socket.io')) console.error('[viewer req]', r.method(), r.url().slice(0, 120)); });
@@ -189,7 +200,7 @@ async function openViewer(browser) {
 
 async function runSend() {
   // 1. host page: an Edge app window of a fixed size (capture = window) or fullscreen (capture = monitor)
-  const hostUrl = pathToFileURL(path.join(here, 'latency-host.html')).href;
+  const hostUrl = pathToFileURL(path.join(here, 'latency-host.html')).href + '?title=' + encodeURIComponent(hostTitle);
   const noThrottle = ['--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'];
   let hostClose;
   if (captureMode === 'window') {
@@ -204,7 +215,7 @@ async function runSend() {
   await sleep(2500);
 
   // 2. spike
-  const spike = startSpike(['--fps', String(fps), '--width', '1920', '--height', '1080', '--bitrate', bitrate, ...(captureMode === 'window' ? ['--window', 'vsbl latency host'] : []), ...(keyframeTest ? ['--no-initial-keyframe'] : [])]);
+  const spike = startSpike(['--fps', String(fps), '--width', '1920', '--height', '1080', '--bitrate', bitrate, ...(captureMode === 'window' ? ['--window', hostTitle] : []), ...(keyframeTest ? ['--no-initial-keyframe'] : []), ...(traceOn ? ['--trace'] : [])]);
   await spike.waitFor(/^READY$/);
 
   // 3. viewer
@@ -228,7 +239,7 @@ async function runSend() {
 
   // 4. measure
   const decodeSrc = decodeBands.toString();
-  const res = await page.evaluate(async ({ seconds, stripFrac, decodeSrc }) => {
+  const res = await page.evaluate(async ({ seconds, stripFrac, decodeSrc, forceY }) => {
     const decodeBands = new Function(`const BITS = 32; return ${decodeSrc};`)();
     const v = document.querySelector('video');
     const W = v.videoWidth, VH = v.videoHeight;
@@ -238,43 +249,51 @@ async function runSend() {
     const readAt = (y, nowMs) => {
       cx.drawImage(v, 0, y, W, rows, 0, 0, W, rows);
       const ts = decodeBands(cx.getImageData(0, 0, W, rows).data, W);
+      lastTs = ts;
       return ((nowMs % 2 ** 32) - ts + 2 ** 32) % 2 ** 32;
     };
+    let lastTs = 0;
     // Calibrate: the strip's vertical position depends on window decorations / scaling, so find the
     // rows where the decoded timestamp is plausible (0..3 s old) on most of 40 frames.
     const cand = []; for (let y = 0; y + rows <= Math.min(VH, 320); y += 4) cand.push(y);
     const hits = new Map(cand.map((y) => [y, 0]));
-    let calFrames = 0;
+    let calFrames = 0; const dbg = [], dbgLum = [];
     await new Promise((resolve) => {
       const tick = () => {
         const nowMs = Date.now();
-        for (const y of cand) { const d = readAt(y, nowMs); if (d < 3000) hits.set(y, hits.get(y) + 1); }
+        for (const y of cand) { const d = readAt(y, Date.now()); const sd = d > 2 ** 31 ? d - 2 ** 32 : d; if (sd > -400 && sd < 3000) hits.set(y, hits.get(y) + 1); if (y === 80) dbg.push(d); }
+        if (calFrames < 3) { cx.drawImage(v, 0, 80, W, rows, 0, 0, W, rows); const px = cx.getImageData(0, 0, W, rows).data; dbgLum.push(Array.from({ length: 32 }, (_, b) => Math.round(px[((b * W / 32 + W / 64) | 0) * 4]))); }
         if (++calFrames >= 40) return resolve();
         v.requestVideoFrameCallback(tick);
       };
       v.requestVideoFrameCallback(tick);
     });
-    const good = cand.filter((y) => hits.get(y) >= 28);
-    if (!good.length) return { calibrationFailed: true, hits: Object.fromEntries([...hits].filter(([, n]) => n > 0)), vw: W, vh: VH };
+    const good = forceY ? [forceY] : cand.filter((y) => hits.get(y) >= 20);
+    if (!good.length) return { calibrationFailed: true, dbgLum, dbg80: dbg.slice(0, 40), hits: Object.fromEntries([...hits].filter(([, n]) => n > 0)), vw: W, vh: VH };
     const y0 = good[Math.floor(good.length / 2)];
     const lat = []; let frames = 0, bad = 0; const t0 = performance.now();
+    const fr = []; // per presented frame: [dateNow, perfNow, band, receiveTime, presentationTime, expectedDisplayTime, processingDuration, rtpTimestamp, presentedFrames]
+    const snap = async () => { const o = {}; for (const pc of window.__pcs || []) { (await pc.getStats()).forEach((x) => { if (x.type === 'inbound-rtp' && x.kind === 'video') for (const k of ['jitterBufferDelay', 'jitterBufferEmittedCount', 'jitterBufferTargetDelay', 'jitterBufferMinimumDelay', 'totalDecodeTime', 'framesDecoded', 'framesReceived', 'totalProcessingDelay', 'totalAssemblyTime', 'totalInterFrameDelay', 'totalSquaredInterFrameDelay', 'keyFramesDecoded', 'pliCount', 'nackCount', 'packetsLost', 'framesDropped']) o[k] = x[k]; }); } return o; };
+    const s0 = await snap();
     const q0 = v.getVideoPlaybackQuality();
     await new Promise((resolve) => {
-      const tick = () => {
-        const nowMs = Date.now();
-        if (performance.now() - t0 > seconds * 1000) return resolve();
+      const tick = (_n, md) => {
+        const nowMs = Date.now(), pn = performance.now();
+        if (pn - t0 > seconds * 1000) return resolve();
         frames++;
         const d = readAt(y0, nowMs);
-        if (d < 10000) lat.push(d); else bad++;
+        if (d < 10000) { lat.push(d); fr.push([nowMs, pn, lastTs, md.receiveTime ?? null, md.presentationTime, md.expectedDisplayTime, md.processingDuration ?? null, md.rtpTimestamp ?? null, md.presentedFrames]); } else bad++;
         v.requestVideoFrameCallback(tick);
       };
       v.requestVideoFrameCallback(tick);
     });
     const q1 = v.getVideoPlaybackQuality();
-    return { stripY: y0, stripYRange: [good[0], good[good.length - 1]], lat, frames, bad, elapsed: (performance.now() - t0) / 1000, vw: W, vh: VH, dropped: q1.droppedVideoFrames - q0.droppedVideoFrames, total: q1.totalVideoFrames - q0.totalVideoFrames };
-  }, { seconds, stripFrac, decodeSrc });
+    const s1 = await snap();
+    return { fr, s0, s1, stripY: y0, stripYRange: [good[0], good[good.length - 1]], lat, frames, bad, elapsed: (performance.now() - t0) / 1000, vw: W, vh: VH, dropped: q1.droppedVideoFrames - q0.droppedVideoFrames, total: q1.totalVideoFrames - q0.totalVideoFrames };
+  }, { seconds, stripFrac, decodeSrc, forceY: Number(opt('force-y', 0)) });
   if (res.calibrationFailed) throw new Error('band strip not found in the video: ' + JSON.stringify(res));
   const stats = await rtcStats(page);
+  const budget = traceOn ? buildBudget(spike.lines, res.fr) : null;
   const lats = res.lat.sort((a, b) => a - b);
   const csv = parseCsv(spike.lines);
   const steady = csv.slice(-Math.max(1, Math.min(csv.length, seconds)));
@@ -286,6 +305,9 @@ async function runSend() {
     latencyHistogramMs: Object.fromEntries([...lats.reduce((m, x) => m.set(x, (m.get(x) || 0) + 1), new Map())].sort((a, b) => b[1] - a[1]).slice(0, 25).sort((a, b) => a[0] - b[0])),
     latencyMs: { p50: percentile(lats, 50), p95: percentile(lats, 95), p99: percentile(lats, 99), max: lats[lats.length - 1] ?? null, samples: lats.length },
     timeToFirstFrameMs,
+    experiment: { viewerHint: viewerHint || null, spikeArgs: extraSpikeArgs, env: process.env.VSBL_EXP || null },
+    statsDelta: statsDelta(res.s0, res.s1),
+    budget,
     webrtcStats: stats,
     spike: {
       avgKbpsOut: avg(num('kbps_out')), avgFramesPerSec: avg(num('frames_s')), avgAudioPktsPerSec: avg(num('audio_pkts_s')),
@@ -299,6 +321,7 @@ async function runSend() {
   };
   console.log(JSON.stringify(result, null, 2));
   if (out) writeFileSync(out, JSON.stringify(result, null, 2));
+  if (traceOut && traceOn) writeFileSync(traceOut, JSON.stringify({ spikeTrace: spike.lines.filter((l) => l.startsWith('TR')), viewerFrames: res.fr }));
 }
 
 async function runRecv() {

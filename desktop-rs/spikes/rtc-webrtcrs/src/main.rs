@@ -9,6 +9,7 @@ mod common;
 mod recv;
 mod sender;
 mod signal;
+mod trace;
 
 use std::sync::OnceLock;
 
@@ -33,6 +34,10 @@ struct Args {
     keep_turn: bool,
     no_initial_keyframe: bool,
     profile_level_id: String,
+    trace: bool,
+    rtp_ts: sender::RtpTs,
+    playout_ext: bool,
+    trace_strip_y: Option<u32>,
 }
 
 fn parse() -> Result<Args, String> {
@@ -54,6 +59,10 @@ fn parse() -> Result<Args, String> {
         keep_turn: false,
         no_initial_keyframe: false,
         profile_level_id: "42e01f".into(),
+        trace: false,
+        rtp_ts: sender::RtpTs::Capture,
+        playout_ext: false,
+        trace_strip_y: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -73,6 +82,17 @@ fn parse() -> Result<Args, String> {
             "--max-bitrate" => a.max_bitrate = num(val(&k)?, &k)? as u32,
             "--seconds" => a.seconds = num(val(&k)?, &k)?,
             "--profile-level-id" => a.profile_level_id = val(&k)?,
+            "--trace" => a.trace = true,
+            "--rtp-ts" => {
+                a.rtp_ts = match val(&k)?.as_str() {
+                    "capture" => sender::RtpTs::Capture,
+                    "fixed" => sender::RtpTs::Fixed,
+                    "emit" => sender::RtpTs::Emit,
+                    o => return Err(format!("--rtp-ts: {o}?")),
+                }
+            }
+            "--playout-ext" => a.playout_ext = true,
+            "--trace-strip-y" => a.trace_strip_y = Some(num(val(&k)?, &k)? as u32),
             "--no-audio" => a.no_audio = true,
             "--recv" => a.recv = true,
             "--keep-turn" => a.keep_turn = true,
@@ -150,6 +170,22 @@ mod win {
 
     pub async fn run_sender(a: Args) -> anyhow::Result<()> {
         let _ = NOW_US.set(qpc_now_us);
+        if a.trace {
+            trace::ENABLED.store(true, Ordering::Relaxed);
+            // Pair wall clock (what Date.now() reads) with QPC; keep the tightest of 7 samples.
+            let mut best = (u64::MAX, 0u64, 0u64);
+            for _ in 0..7 {
+                let q0 = qpc_now_us();
+                let e = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as u64;
+                let q1 = qpc_now_us();
+                if q1 - q0 < best.0 {
+                    best = (q1 - q0, e, (q0 + q1) / 2);
+                }
+            }
+            println!("TRCLOCK,{},{}", best.1, best.2);
+        }
+        let mut strip = trace::StripReader::new(a.trace_strip_y);
+        let mut seq = 0u64;
         let cfg = EncoderConfig { width: a.width, height: a.height, fps: a.fps, bitrate_bps: a.bitrate };
         let mut enc = select_encoder(&cfg).map_err(|e| anyhow!("{e}"))?;
         let kind = match enc.kind() {
@@ -190,10 +226,23 @@ mod win {
                 if t != 0 {
                     enc.set_bitrate(t);
                 }
-                if let Ok(units) = enc.encode(&frame) {
+                seq += 1;
+                let tracing = trace::on();
+                let t_cb = qpc_now_us();
+                let t0 = t_cb;
+                let res = enc.encode(&frame);
+                let t1 = if tracing { qpc_now_us() } else { 0 };
+                let mut key = false;
+                if let Ok(units) = res {
                     for u in units {
-                        let _ = tx2.send(Media::Video { data: Bytes::from(u.data), pts_us: u.pts_us, key: u.keyframe });
+                        key |= u.keyframe;
+                        let _ = tx2.send(Media::Video { data: Bytes::from(u.data), pts_us: u.pts_us, key: u.keyframe, seq, emit_us: t_cb });
                     }
+                }
+                if tracing {
+                    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u32;
+                    let band = strip.read(&frame.texture, now_ms).map(|b| b as i64).unwrap_or(-1);
+                    trace::push(format!("TRC,{seq},{},{t_cb},{t0},{t1},{band},{}", frame.qpc_us, key as u8));
                 }
             }),
         )
@@ -236,6 +285,8 @@ mod win {
             seconds: a.seconds,
             initial_keyframe: !a.no_initial_keyframe,
             cpu_time,
+            rtp_ts: a.rtp_ts,
+            playout_ext: a.playout_ext,
         };
         let r = sender::run(scfg, ctl, rx).await;
         audio.stop();

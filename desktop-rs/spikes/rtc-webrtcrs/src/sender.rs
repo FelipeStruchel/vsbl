@@ -31,7 +31,7 @@ use webrtc::peer_connection::{
 
 /// Encoded media coming from the capture side.
 pub enum Media {
-    Video { data: Bytes, pts_us: u64, key: bool },
+    Video { data: Bytes, pts_us: u64, key: bool, seq: u64, emit_us: u64 },
     Audio(Bytes),
 }
 
@@ -66,6 +66,20 @@ pub struct SenderCfg {
     /// false = test hook: do not force a keyframe when a peer connects, so the browser has to ask (PLI).
     pub initial_keyframe: bool,
     pub cpu_time: fn() -> u64,
+    /// Experiment (Task 9c): how RTP video timestamps advance. Capture = capture-time deltas (9a behaviour).
+    pub rtp_ts: RtpTs,
+    /// Experiment (Task 9c): negotiate + send the playout-delay RTP header extension with min=max=0.
+    pub playout_ext: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RtpTs {
+    /// Deltas of the WGC capture timestamps (re-submitted frames fall back to one period).
+    Capture,
+    /// Always exactly one frame period.
+    Fixed,
+    /// Deltas of the time the pacer handed the frame to the encoder.
+    Emit,
 }
 
 struct Peer {
@@ -158,6 +172,13 @@ async fn add_peer(
     let mut me = MediaEngine::default();
     me.register_codec(vcodec.clone(), RtpCodecKind::Video)?;
     me.register_codec(acodec.clone(), RtpCodecKind::Audio)?;
+    if cfg.playout_ext {
+        me.register_header_extension(
+            rtc::rtp_transceiver::rtp_sender::RTCRtpHeaderExtensionCapability { uri: PLAYOUT_DELAY_URI.to_owned() },
+            RtpCodecKind::Video,
+            None,
+        )?;
+    }
     let (est, est_handle) = ReportingEstimator::new(Gcc::new(cfg.initial_bps as f64, cfg.min_bps as f64, cfg.max_bps as f64));
     let registry = configure_congestion_control(Registry::new(), est, CongestionFeedback::Twcc, &mut me)?;
     let registry = register_default_interceptors(registry, &mut me)?;
@@ -264,12 +285,14 @@ async fn apply_answer(peer: &Arc<Peer>, sdp: Value, ctl: &Arc<Control>) -> Resul
     Ok(())
 }
 
-async fn dispatch(mut rx: mpsc::UnboundedReceiver<Media>, peers: Peers, ctl: Arc<Control>, fps: u32) {
+const PLAYOUT_DELAY_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
+
+async fn dispatch(mut rx: mpsc::UnboundedReceiver<Media>, peers: Peers, ctl: Arc<Control>, fps: u32, rtp_ts: RtpTs, playout_ext: bool) {
     let period_us = 1_000_000 / fps.max(1) as u64;
     while let Some(m) = rx.recv().await {
         let list: Vec<Arc<Peer>> = peers.read().await.values().cloned().collect();
         match m {
-            Media::Video { data, pts_us, key } => {
+            Media::Video { data, pts_us, key, seq, emit_us } => {
                 let mut counted = false;
                 for p in &list {
                     let pt = p.vpt.load(Ordering::SeqCst);
@@ -282,10 +305,22 @@ async fn dispatch(mut rx: mpsc::UnboundedReceiver<Media>, peers: Peers, ctl: Arc
                         }
                         p.need_key.store(false, Ordering::SeqCst);
                     }
-                    let last = p.last_pts.swap(pts_us, Ordering::SeqCst);
-                    let dur_us = if last == 0 || pts_us <= last { period_us } else { (pts_us - last).min(500_000) };
+                    let basis = if rtp_ts == RtpTs::Emit { emit_us } else { pts_us };
+                    let last = p.last_pts.swap(basis, Ordering::SeqCst);
+                    let dur_us = if rtp_ts == RtpTs::Fixed || last == 0 || basis <= last { period_us } else { (basis - last).min(500_000) };
                     let sample = Sample { data: data.clone(), duration: Duration::from_micros(dur_us), ..Sample::new(Instant::now()) };
-                    match p.vtrack.sample_writer(p.vssrc, pt as u8).write_sample(&sample).await {
+                    let w0 = vsbl_now_us();
+                    let mut w = p.vtrack.sample_writer(p.vssrc, pt as u8);
+                    if playout_ext {
+                        w = w.with_extension(rtc::rtp::extension::HeaderExtension::PlayoutDelay(
+                            rtc::rtp::extension::playout_delay_extension::PlayoutDelayExtension { min_delay: 0, max_delay: 0 },
+                        ));
+                    }
+                    let wr = w.write_sample(&sample).await;
+                    if !counted && crate::trace::on() {
+                        crate::trace::push(format!("TRW,{seq},{w0},{},{},{}", vsbl_now_us(), data.len(), key as u8));
+                    }
+                    match wr {
                         Ok(()) => {
                             if !counted {
                                 counted = true;
@@ -340,7 +375,7 @@ pub async fn run(cfg: SenderCfg, ctl: Arc<Control>, media_rx: mpsc::UnboundedRec
     sig.join_room(&cfg.room, &format!("spike-{}", rand::random::<u32>()), &cfg.username).await?;
 
     let peers: Peers = Default::default();
-    tokio::spawn(dispatch(media_rx, peers.clone(), ctl.clone(), cfg.fps));
+    tokio::spawn(dispatch(media_rx, peers.clone(), ctl.clone(), cfg.fps, cfg.rtp_ts, cfg.playout_ext));
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(String, Value)>();
     let (fc_tx, mut fc_rx) = mpsc::unbounded_channel::<()>();
@@ -395,6 +430,7 @@ pub async fn run(cfg: SenderCfg, ctl: Arc<Control>, media_rx: mpsc::UnboundedRec
             Some(()) = fc_rx.recv() => { started.get_or_insert_with(Instant::now); }
             _ = tick.tick() => {
                 t_s += 1;
+                crate::trace::flush();
                 let now = Instant::now();
                 let dt = now.duration_since(last_t).as_secs_f64();
                 let cpu = (cfg.cpu_time)();

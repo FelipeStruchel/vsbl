@@ -1990,6 +1990,7 @@ dependencies = [
  "tokio",
  "vsbl-capture",
  "webrtc",
+ "windows",
 ]
 
 [[package]]
