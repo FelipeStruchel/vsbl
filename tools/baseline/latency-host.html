@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>vsbl latency host</title>
+<style>
+  html, body { margin: 0; background: #808080; overflow: hidden; height: 100%; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+<canvas id="c"></canvas>
+<script>
+// Draws Date.now() mod 2^32 as 32 black/white bands (MSB first) across the full width of a
+// strip at the top of the page (STRIP_PX tall). Keep in sync with bands.mjs encodeBands.
+// Share this window/monitor in the host app; the viewer decodes the strip from the <video>.
+const STRIP_PX = 96;
+const c = document.getElementById('c');
+const ctx = c.getContext('2d', { alpha: false });
+function fit() { c.width = innerWidth; c.height = innerHeight; }
+addEventListener('resize', fit); fit();
+function encodeBands(ts) {
+  const out = [];
+  for (let i = 31; i >= 0; i--) out.push(Math.floor(ts / 2 ** i) % 2 === 1);
+  return out;
+}
+function frame() {
+  const ts = Date.now() % 2 ** 32;
+  const bands = encodeBands(ts);
+  ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, c.width, c.height);
+  for (let b = 0; b < 32; b++) {
+    ctx.fillStyle = bands[b] ? '#fff' : '#000';
+    const x0 = Math.floor(b * c.width / 32), x1 = Math.floor((b + 1) * c.width / 32);
+    ctx.fillRect(x0, 0, x1 - x0, STRIP_PX);
+  }
+  // moving block below the strip so the encoder always sees full-frame motion
+  ctx.fillStyle = '#e33';
+  ctx.fillRect((performance.now() / 4) % (c.width - 200), STRIP_PX + 40, 200, 200);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>

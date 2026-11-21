@@ -1,0 +1,11 @@
+{
+  "app": "vsbl desktop (Electron) 0.1.4",
+  "status": "PARTIAL: only installerMb measured; scenarios pending, see tools/baseline/README.md",
+  "installerMb": 72.5,
+  "scenarios": {
+    "1080p30": { "preset": "1080p30", "fps": null, "latencyMs": { "p50": null, "p95": null, "p99": null }, "cpuPct": null, "workingSetMb": null },
+    "1080p60": { "preset": "1080p60", "fps": null, "latencyMs": { "p50": null, "p95": null, "p99": null }, "cpuPct": null, "workingSetMb": null },
+    "1080p30-loss2pct-40ms": null,
+    "1080p60-loss2pct-40ms": null
+  }
+}
