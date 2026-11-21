@@ -31,7 +31,7 @@ use webrtc::peer_connection::{
 
 /// Encoded media coming from the capture side.
 pub enum Media {
-    Video { data: Bytes, pts_us: u64, key: bool, seq: u64, emit_us: u64 },
+    Video { data: Bytes, pts_us: u64, key: bool, seq: u64 },
     Audio(Bytes),
 }
 
@@ -66,20 +66,8 @@ pub struct SenderCfg {
     /// false = test hook: do not force a keyframe when a peer connects, so the browser has to ask (PLI).
     pub initial_keyframe: bool,
     pub cpu_time: fn() -> u64,
-    /// Experiment (Task 9c): how RTP video timestamps advance. Capture = capture-time deltas (9a behaviour).
-    pub rtp_ts: RtpTs,
-    /// Experiment (Task 9c): negotiate + send the playout-delay RTP header extension with min=max=0.
+    /// Negotiate + send the playout-delay RTP header extension with min=max=0 (Task 9c: -65 ms p50 at the viewer).
     pub playout_ext: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RtpTs {
-    /// Deltas of the WGC capture timestamps (re-submitted frames fall back to one period).
-    Capture,
-    /// Always exactly one frame period.
-    Fixed,
-    /// Deltas of the time the pacer handed the frame to the encoder.
-    Emit,
 }
 
 struct Peer {
@@ -287,12 +275,12 @@ async fn apply_answer(peer: &Arc<Peer>, sdp: Value, ctl: &Arc<Control>) -> Resul
 
 const PLAYOUT_DELAY_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
 
-async fn dispatch(mut rx: mpsc::UnboundedReceiver<Media>, peers: Peers, ctl: Arc<Control>, fps: u32, rtp_ts: RtpTs, playout_ext: bool) {
+async fn dispatch(mut rx: mpsc::UnboundedReceiver<Media>, peers: Peers, ctl: Arc<Control>, fps: u32, playout_ext: bool) {
     let period_us = 1_000_000 / fps.max(1) as u64;
     while let Some(m) = rx.recv().await {
         let list: Vec<Arc<Peer>> = peers.read().await.values().cloned().collect();
         match m {
-            Media::Video { data, pts_us, key, seq, emit_us } => {
+            Media::Video { data, pts_us, key, seq } => {
                 let mut counted = false;
                 for p in &list {
                     let pt = p.vpt.load(Ordering::SeqCst);
@@ -305,9 +293,8 @@ async fn dispatch(mut rx: mpsc::UnboundedReceiver<Media>, peers: Peers, ctl: Arc
                         }
                         p.need_key.store(false, Ordering::SeqCst);
                     }
-                    let basis = if rtp_ts == RtpTs::Emit { emit_us } else { pts_us };
-                    let last = p.last_pts.swap(basis, Ordering::SeqCst);
-                    let dur_us = if rtp_ts == RtpTs::Fixed || last == 0 || basis <= last { period_us } else { (basis - last).min(500_000) };
+                    let last = p.last_pts.swap(pts_us, Ordering::SeqCst);
+                    let dur_us = if last == 0 || pts_us <= last { period_us } else { (pts_us - last).min(500_000) };
                     let sample = Sample { data: data.clone(), duration: Duration::from_micros(dur_us), ..Sample::new(Instant::now()) };
                     let w0 = vsbl_now_us();
                     let mut w = p.vtrack.sample_writer(p.vssrc, pt as u8);
@@ -375,7 +362,7 @@ pub async fn run(cfg: SenderCfg, ctl: Arc<Control>, media_rx: mpsc::UnboundedRec
     sig.join_room(&cfg.room, &format!("spike-{}", rand::random::<u32>()), &cfg.username).await?;
 
     let peers: Peers = Default::default();
-    tokio::spawn(dispatch(media_rx, peers.clone(), ctl.clone(), cfg.fps, cfg.rtp_ts, cfg.playout_ext));
+    tokio::spawn(dispatch(media_rx, peers.clone(), ctl.clone(), cfg.fps, cfg.playout_ext));
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<(String, Value)>();
     let (fc_tx, mut fc_rx) = mpsc::unbounded_channel::<()>();

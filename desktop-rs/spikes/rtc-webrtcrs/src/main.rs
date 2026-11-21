@@ -35,7 +35,6 @@ struct Args {
     no_initial_keyframe: bool,
     profile_level_id: String,
     trace: bool,
-    rtp_ts: sender::RtpTs,
     playout_ext: bool,
     trace_strip_y: Option<u32>,
 }
@@ -60,8 +59,7 @@ fn parse() -> Result<Args, String> {
         no_initial_keyframe: false,
         profile_level_id: "42e01f".into(),
         trace: false,
-        rtp_ts: sender::RtpTs::Capture,
-        playout_ext: false,
+        playout_ext: true,
         trace_strip_y: None,
     };
     let mut it = std::env::args().skip(1);
@@ -83,15 +81,7 @@ fn parse() -> Result<Args, String> {
             "--seconds" => a.seconds = num(val(&k)?, &k)?,
             "--profile-level-id" => a.profile_level_id = val(&k)?,
             "--trace" => a.trace = true,
-            "--rtp-ts" => {
-                a.rtp_ts = match val(&k)?.as_str() {
-                    "capture" => sender::RtpTs::Capture,
-                    "fixed" => sender::RtpTs::Fixed,
-                    "emit" => sender::RtpTs::Emit,
-                    o => return Err(format!("--rtp-ts: {o}?")),
-                }
-            }
-            "--playout-ext" => a.playout_ext = true,
+            "--no-playout-ext" => a.playout_ext = false,
             "--trace-strip-y" => a.trace_strip_y = Some(num(val(&k)?, &k)? as u32),
             "--no-audio" => a.no_audio = true,
             "--recv" => a.recv = true,
@@ -228,15 +218,14 @@ mod win {
                 }
                 seq += 1;
                 let tracing = trace::on();
-                let t_cb = qpc_now_us();
-                let t0 = t_cb;
+                let (t_cb, t0) = if tracing { let t = qpc_now_us(); (t, t) } else { (0, 0) };
                 let res = enc.encode(&frame);
                 let t1 = if tracing { qpc_now_us() } else { 0 };
                 let mut key = false;
                 if let Ok(units) = res {
                     for u in units {
                         key |= u.keyframe;
-                        let _ = tx2.send(Media::Video { data: Bytes::from(u.data), pts_us: u.pts_us, key: u.keyframe, seq, emit_us: t_cb });
+                        let _ = tx2.send(Media::Video { data: Bytes::from(u.data), pts_us: u.pts_us, key: u.keyframe, seq });
                     }
                 }
                 if tracing {
@@ -285,7 +274,6 @@ mod win {
             seconds: a.seconds,
             initial_keyframe: !a.no_initial_keyframe,
             cpu_time,
-            rtp_ts: a.rtp_ts,
             playout_ext: a.playout_ext,
         };
         let r = sender::run(scfg, ctl, rx).await;
