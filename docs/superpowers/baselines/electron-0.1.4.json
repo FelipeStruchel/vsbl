@@ -1,10 +1,59 @@
 {
   "app": "vsbl desktop (Electron) 0.1.4",
-  "status": "PARTIAL: only installerMb measured; scenarios pending, see tools/baseline/README.md",
+  "status": "PARTIAL: clean-network 1080p30 (1 run) and 1080p60 (3 runs) measured on 2026-11-21; loss scenarios and 1080p30 repeats pending",
+  "method": "host=Edge app window of tools/baseline/latency-host.html (1920x1080), viewer=system Chrome headless via tools/baseline/latency-viewer.mjs, same machine (same clock), real VPS route, 45 s per run; resources via resources.ps1 over 60 s (sampler started ~12 s before the viewer joined, so CPU is probably slightly underestimated)",
+  "machine": "16 logical CPUs, NVIDIA GPU, 2560x1440 monitor at 164 Hz",
   "installerMb": 72.5,
   "scenarios": {
-    "1080p30": { "preset": "1080p30", "fps": null, "latencyMs": { "p50": null, "p95": null, "p99": null }, "cpuPct": null, "workingSetMb": null },
-    "1080p60": { "preset": "1080p60", "fps": null, "latencyMs": { "p50": null, "p95": null, "p99": null }, "cpuPct": null, "workingSetMb": null },
+    "1080p30": {
+      "preset": "1080p30",
+      "runs": [
+        {
+          "fps": 29.5,
+          "latencyMs": {
+            "p50": 133,
+            "p95": 139,
+            "p99": 140
+          }
+        }
+      ],
+      "cpuPctOfMachine": 3.4,
+      "cpuPctOfOneCore": 54,
+      "workingSetMb": 597,
+      "note": "single run; first run after install (firewall prompt accepted just before) - repeat before trusting"
+    },
+    "1080p60": {
+      "preset": "1080p60",
+      "runs": [
+        {
+          "fps": 53.9,
+          "latencyMs": {
+            "p50": 73,
+            "p95": 84,
+            "p99": 85
+          }
+        },
+        {
+          "fps": 53.8,
+          "latencyMs": {
+            "p50": 78,
+            "p95": 85,
+            "p99": 91
+          }
+        },
+        {
+          "fps": 54.3,
+          "latencyMs": {
+            "p50": 78,
+            "p95": 90,
+            "p99": 91
+          }
+        }
+      ],
+      "cpuPctOfMachine": 4.4,
+      "cpuPctOfOneCore": 70,
+      "workingSetMb": 594
+    },
     "1080p30-loss2pct-40ms": null,
     "1080p60-loss2pct-40ms": null
   }
