@@ -1,0 +1,116 @@
+{
+  "engine": "libwebrtc",
+  "mode": "keyframe-test",
+  "requested": "1080p30",
+  "seconds": 10,
+  "viewer": {
+    "resolution": "1920x1080",
+    "stripY": 120,
+    "stripYRange": [
+      72,
+      168
+    ],
+    "presentedFps": 29.9,
+    "framesSampled": 300,
+    "undecodableSamples": 0,
+    "droppedByBrowser": 0
+  },
+  "latencyHistogramMs": {
+    "42": 43,
+    "48": 60,
+    "49": 39,
+    "54": 59,
+    "55": 42,
+    "60": 34,
+    "61": 22,
+    "66": 1
+  },
+  "latencyMs": {
+    "p50": 54,
+    "p95": 61,
+    "p99": 61,
+    "max": 66,
+    "samples": 300
+  },
+  "timeToFirstFrameMs": 2295,
+  "experiment": {
+    "viewerHint": null,
+    "spikeArgs": [],
+    "env": null
+  },
+  "statsDelta": {
+    "framesDecoded": 301,
+    "jitterBufferDelayMs": 0.1026046511627907,
+    "jitterBufferTargetDelayMs": 11.045159468438536,
+    "jitterBufferMinimumDelayMs": 11.045159468438536,
+    "decodeMs": 0.3197408637873754,
+    "processingDelayMs": 0.4491096345514949,
+    "assemblyMs": 0.003823920265780734,
+    "interFrameDelayMs": 33.328903654485046,
+    "keyFramesDecoded": 0,
+    "pli": 0,
+    "nack": 0,
+    "packetsLost": 0,
+    "framesDropped": 0
+  },
+  "budget": null,
+  "webrtcStats": {
+    "pair": {
+      "local": "prflx",
+      "remote": "host",
+      "protocol": "udp",
+      "rttMs": 0
+    },
+    "audio": {
+      "codec": "audio/opus",
+      "packetsReceived": 1316,
+      "packetsLost": 0,
+      "totalAudioEnergy": 0,
+      "jitter": 0
+    },
+    "video": {
+      "codec": "video/H264",
+      "fmtp": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
+      "framesDecoded": 788,
+      "framesDropped": 0,
+      "framesPerSecond": 30,
+      "keyFramesDecoded": 1,
+      "packetsReceived": 1643,
+      "packetsLost": 0,
+      "nackCount": 0,
+      "pliCount": 0,
+      "firCount": 0,
+      "freezeCount": 0,
+      "frameWidth": 1920,
+      "frameHeight": 1080,
+      "jitterBufferDelayMs": 0.09797842639593908,
+      "totalDecodeTimeMs": 0.6402944162436548
+    },
+    "remoteVideoM": "m=video 61620 UDP/TLS/RTP/SAVPF 103 107 109 115 117 39",
+    "remoteVideoRtpmaps": 6
+  },
+  "spike": {
+    "avgKbpsOut": 233,
+    "avgFramesPerSec": 30,
+    "avgAudioPktsPerSec": 99.9,
+    "avgCpuPctOfOneCore": 12.8,
+    "writeLatencyMs": {
+      "p50": 5.361,
+      "p95": 14.028,
+      "p99max": 14.9
+    },
+    "lastGccEstimateKbps": 18942,
+    "lastEncoderTargetKbps": 18482,
+    "pliTotal": 1,
+    "keyframesWritten": 1,
+    "rrLostMaxOf256": 0,
+    "writeErrors": 0,
+    "bitrateChanges": 8,
+    "negotiated": [
+      "negotiated video: a=rtpmap:103 H264/90000 | a=fmtp:103 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
+      "negotiated audio: a=rtpmap:111 opus/48000/2",
+      "negotiated playout-delay ext: true"
+    ],
+    "encoder": "encoder: kind=Hardware name=NVIDIA H.264 Encoder MFT [VEN_10DE]"
+  }
+}

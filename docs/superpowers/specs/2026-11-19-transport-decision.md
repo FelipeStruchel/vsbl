@@ -172,3 +172,120 @@ Notas:
   (`register_header_extension`) e envia-la por pacote (`sample_writer().with_extension`); o Electron/Chrome host nao
   tem essa opcao pelo `RTCRtpSender`, por isso o comparativo com o Electron (73-78 ms p50) mistura a diferenca do
   jitter buffer. (3) A latencia da pagina host (24-43 ms, variavel por abertura) esta em todas as medidas.
+
+## 2. libwebrtc (caminho 1) — Task 9b
+
+Somente valores MEDIDOS. Spike `desktop-rs/spikes/rtc-libwebrtc/` (CLI identica ao `rtc-webrtcrs`:
+`--signal --room --fps --width --height --bitrate --window --trace --recv --keyframe-test`, mesmos
+`READY`/CSV/`TR*`). Dados brutos: `docs/superpowers/baselines/spike-libwebrtc-9b/` (rodadas `lw-{30,60}-rN.json`,
+`summary.txt`, memoria por `tasklist`, keyframe, recv). Medido com o MESMO harness/calibracao de 9c
+(`tools/baseline/viewer-e2e.mjs --trace`, script `tools/baseline/matrix-libwebrtc.sh`, 3 x 45 s por fps, janela
+`vsbl-bench-host`, web real + Chrome headless, signaling local).
+
+### Montagem
+- **Nao foi preciso escrever shim C++ para injetar o bitstream.** O crate `libwebrtc 0.4.2` da LiveKit (sobre
+  `webrtc-sys 0.3.55`, binarios pre-compilados `webrtc-a545de4`, 114 MB zip / 89 MB `webrtc.lib` / 420 MB de headers)
+  ja expoe o *pass-through* de video pre-codificado: `NativeVideoSource::new_encoded` +
+  `capture_encoded_frame(&EncodedVideoFrame{codec:H264, payload: Annex B, frame_type, resolution})` +
+  `RtpSender::set_video_encoder_backend(VideoEncoderBackend::PreEncoded)`. O "encoder" interno
+  (`LiveKit pre-encoded passthrough`, C++ dentro do `webrtc-sys`) so empacota o que recebe.
+  O H.264 vem do NVENC do `vsbl-capture` (`select_encoder`, Hardware: NVIDIA H.264 Encoder MFT), igual ao 9a/9c.
+- Controle: PLI/FIR do navegador -> `take_keyframe_request()` -> `enc.request_keyframe()`; alvo do GCC do proprio
+  libwebrtc -> `take_rate_control_request()` -> `enc.set_bitrate()` (mudanca > 5 %). Banda inicial/limites
+  via `PeerConnection::set_bitrate(BitrateSettings)` e `RtpEncodingParameters.max_bitrate`; degradacao
+  `MaintainFramerateAndResolution` (o pass-through nao escala).
+- **Audio nao e pre-codificado**: a API Rust so aceita PCM (`NativeAudioSource::capture_frame`, i16 48 kHz
+  estereo em blocos de 10 ms); o libwebrtc codifica o Opus por dentro (`opus/48000/2` negociado). O Opus do
+  `vsbl-capture` (libopus 128 kbps) fica sem uso neste caminho; o loopback WASAPI (exclude-self) e reaproveitado.
+- SDP: oferta so H.264 (`set_codec_preferences`), o Chrome respondeu `H264 pt=103 packetization-mode=1
+  profile-level-id=42001f` + `opus` (o fluxo real e High do NVENC; o Chrome decodifica sem reclamar, como no 9a).
+- **playout-delay 0/0 (requisito de comparacao justa): exige 1 linha de C++** (patch do `webrtc-sys` vendorizado em
+  `desktop-rs/spikes/rtc-libwebrtc/vendor/webrtc-sys`). O que foi tentado: (1) `PeerConnectionFactory::with_zero_playout_delay()`
+  — **nao funciona para envio**: so ativa o field trial `WebRTC-ForcePlayoutDelay`, que e do *receptor*
+  (jitter buffer 43-51 ms, p50 97-109 ms, igual ao controle); (2) `EncodedImage::SetPlayoutDelay(Minimal())` no
+  pass-through — sem efeito observado; (3) **funcionou**: fazer a vista de field trials responder tambem
+  `WebRTC-ForceSendPlayoutDelay=min_ms:0,max_ms:0` (lido pelo `RTPSenderVideo`), que estampa a extensao
+  `http://www.webrtc.org/experiments/rtp-hdrext/playout-delay` (negociada por padrao na oferta) em todo frame.
+  Resultado: `jitterBufferDelay` do Chrome 43 -> 0.13 ms. Flag `--no-playout-ext` desliga (controle).
+- Sinalizacao/viewer: mesmos de 9a/9c (Postgres 16 apt porta 55433, `signaling/` via tsx, `web/` via Vite).
+
+### Build no Windows (so VS2019 Build Tools 14.29, SDK 19041) — dificuldades, nesta ordem
+O build existe em `desktop-rs/scripts/win-build-lw.sh` (copia `desktop-rs/` para `C:\Users\<usuario>\vsbl-build\...` e roda cargo com
+`CARGO_TARGET_DIR=C:\t\lw`, `LK_CUSTOM_WEBRTC=C:\lkw`, `RUSTFLAGS=-C target-feature=+crt-static`, `CXXFLAGS=-UNTDDI_VERSION -DNTDDI_VERSION=0x0A000007`).
+1. **abseil dos headers pre-compilados exige VS2022** (`policy_checks.h`: `#error ... Visual Studio 2022`).
+   Contorno: editar 1 linha do header baixado (`_MSC_VER < 1930` -> `< 1900`). O cl 19.29 compila o resto
+   (`/std:c++20`) sem outras mudancas.
+2. **Caminhos > 260 caracteres**: o diretorio de OUT do cargo + o pre-compilado (`...\scratch\<hash>\out\livekit_webrtc\livekit\win-x64-release-webrtc-a545de4\win-x64-release\include\third_party\abseil-cpp\absl\strings\internal\str_format\...`)
+   estoura MAX_PATH (erro enganoso `cannot open include file`). Contorno: copiar o pre-compilado para `C:\lkw`
+   (`LK_CUSTOM_WEBRTC`) e `CARGO_TARGET_DIR` curto (`C:\t\lw`). `cp` pelo drvfs leva dezenas de minutos para 420 MB de headers; `robocopy` leva segundos.
+3. **`NTDDI_WIN11_GE`** (usado nos `-D` do `webrtc.ninja`) nao existe no SDK 19041 -> `FILE_INFO_BY_HANDLE_CLASS` quebra. Contorno: `CXXFLAGS` sobrescrevendo `NTDDI_VERSION`.
+4. **CRT**: `webrtc.lib` e `/MT`; o Rust usa `/MD` por padrao (LNK2038) -> `-C target-feature=+crt-static` (a mudanca recompila toda a arvore).
+5. **`__std_find_trivial_1`, `__std_search_1`, `__std_min_element_4`, `__std_remove_8`, `__std_bitset_to_string_1` ... nao resolvidos**: o `webrtc.lib` foi compilado contra o STL do VS2022 17.14 com
+   algoritmos vetorizados cujas implementacoes estao no `libcpmt.lib` novo; o do 14.29 nao tem. Contorno: `shim/std_find_trivial.c`
+   (+ `build.rs`) com ~20 substitutos escalares (assinaturas copiadas do `microsoft/STL` tag `vs-2022-17.14`; so os
+   simbolos reportados como faltando). **Risco real**: sao reimplementacoes minhas de funcoes de runtime em codigo que o
+   libwebrtc executa (std::remove/search/min_element em listas de threads, parsing SDP etc.); funcionou em todas as
+   corridas (SDP, sinalizacao, 6 x 45 s, recv), mas nao ha testes de cada uma. Uma toolchain VS2022 (>= 17.14) elimina os itens 1, 3 e 5.
+   Tentativa de obter `libcpmt.lib` novo via `xwin` (baixar CRT/SDK da Microsoft) **nao foi executada** — o ambiente negou o download de
+   binarios MSVC; nao contornado.
+6. Build total (cache frio, tudo do zero): ~8 min de relogio (deps Rust + ~80 .cpp do `webrtc-sys` + link); rebuild incremental de Rust ~20 s; mexer no C++ vendorizado recompila o `webrtc-sys` (~1 min).
+
+### Resultados (3 x 45 s por fps, 1080p, mesma tela de teste/harness do 9c, playout-delay 0/0 ligado)
+
+| Metrica | 1080p30 | 1080p60 |
+|---|---|---|
+| Frames chegam / H.264 negociado | sim / sim (H264 pt=103, opus) | sim / sim |
+| Latencia vidro-a-vidro p50 / p95 / p99, rodada 1 ; 2 ; 3 | 48/55/61 ; 48/55/61 ; 48/55/61 ms | 48/55/61 ; 54/61/67 ; 48/55/55 ms |
+| Latencia maxima | 67 ; 66 ; 61 ms | 61 ; 73 ; 61 ms |
+| Amostras (por rodada) | 1350 | ~2697 |
+| fps apresentado / frames perdidos pelo navegador / pacotes perdidos / NACK / PLI(Chrome) | 30.0 / 0 / 0 / 0 / 0 | 59.9-60 / 0 / 0 / 0 / 0 |
+| Jitter buffer do Chrome (medio) | 0.1 ms | 0.1 ms |
+| Decode no viewer (medio) | 0.32-0.36 ms/frame | 0.29-0.30 ms/frame |
+| Spike: captura->`capture_encoded_frame` p50 / p95 | 5.1-5.7 / 13.6-14.2 ms | 5.8-5.9 / 13.8-14.0 ms |
+| Spike: CPU do processo (% de 1 nucleo, `GetProcessTimes`) | 11.9 ; 11.6 ; 14.1 | 20.4 ; 18.1 ; 18.8 |
+| Spike: memoria (working set, `tasklist`) | ~97 MB | ~97-98 MB |
+| Bitrate de saida medio | 219-224 kbps | 429-436 kbps |
+| Alvo do GCC (libwebrtc) / mudancas de `set_bitrate` | 18.9 Mbps / 9-11 | 18.9 Mbps / 8-11 |
+| Erros de escrita | 0 | 0 |
+
+Orcamento por estagio (media das 3 rodadas, mesmos estagios de 9c, ms):
+
+| Estagio | 1080p30 | 1080p60 |
+|---|---|---|
+| paint -> WGC (pagina host; fase do vsync, muda a cada abertura do Edge) | 37.5 | 37.7 / 43.5 / 36.8 |
+| WGC -> inicio do encode (pacer 1/fps) | 4.1 | 2.6 |
+| encode (NVENC) | 2.1 | 2.0 |
+| `capture_encoded_frame` (empacotamento + fila do libwebrtc) | 0.01 | 0.01 |
+| fim do envio -> `receiveTime` (rede loopback + Chrome) | 0.3 | 1.7 |
+| `receiveTime` -> `presentationTime` (jitter buffer + decode) | 0.5 | 0.5 |
+| `presentationTime` -> callback | 2.7 | 2.7 |
+| **Total medio** | ~47.6 | ~47.6 / 53.4 / 47.5 |
+
+Leitura: o transporte (tudo depois do WGC) soma ~10-11 ms, o mesmo do webrtc-rs com playout-delay (9c: ~9-10 ms). A
+diferenca de p50 absoluto (libwebrtc 48 vs webrtc-rs 36 em 9c) vem da fase do vsync da pagina de teste
+(`paint -> WGC` 37.5 ms aqui contra 24.6 no lote 9c), nao do transporte — nao foi feita nova rodada alinhando a fase (variacao conhecida de ~20 ms entre aberturas do Edge).
+Nao ha, portanto, vantagem de latencia de um caminho sobre o outro nesta rede limpa quando ambos enviam playout-delay 0/0.
+
+### Verificacoes funcionais
+- **PLI -> keyframe**: o caminho `take_keyframe_request` -> `request_keyframe` foi exercitado (1 pedido por conexao,
+  o IDR resultante foi decodificado pelo Chrome, 1 keyframe decodificado, 0 erros, primeiro frame em 2.3 s incluindo ICE/pagina).
+  Diferente do webrtc-rs, **nao consegui provocar um PLI do navegador de forma isolada**: o pass-through do libwebrtc
+  descarta deltas ate o primeiro keyframe e ele mesmo pede esse keyframe ao conectar, entao o `--keyframe-test` mostra
+  `pli(Chrome)=0` e `kf_requests=1` (pedido do proprio libwebrtc). O mesmo flag atende PLI/FIR (RTPSender -> VideoStreamEncoder -> pass-through), mas
+  isso nao foi observado com perda real (sem admin/impair). Pendente: teste com perda.
+- **Bitrate**: o libwebrtc subiu o alvo de 1.5 Mbps (start) -> 18.9 Mbps em ~5 s, chamando `set_bitrate` 8-11 vezes por corrida, sem perda;
+  conteudo quase estatico (219-436 kbps reais), entao comportamento sob congestionamento NAO foi exercitado.
+- **Recepcao (Spec B)**: navegador (web real, canvas 1280x720 animado) como sharer, o spike entra como viewer e **o libwebrtc decodifica
+  sozinho**: 355 frames 1280x720 em 12 s (29.6 fps), 2573 pacotes, 1 keyframe, 0 erros; `NativeVideoStream` entrega frames I420
+  (convertidos/tocados no spike). Decoder reportado: **`FFmpeg`** (software, dentro do `webrtc.lib` prebuilt), 0.73-0.83 ms/frame, CPU do processo 1.6-12 % de 1 nucleo (media ~5 %) a 720p30.
+  Nao e decode por hardware; para 1080p60 de verdade ainda seria software (ou trocar para um decoder D3D11VA customizado, o que exigiria C++ proprio).
+
+### Tamanhos, licencas e notas
+- **`rtc-libwebrtc-spike.exe` release: 25.1 MB** (um unico arquivo, CRT estatico, sem DLL); webrtc-rs spike: 11.3 MB.
+  Download do pre-compilado: 114 MB (zip), `webrtc.lib` 89 MB, headers 420 MB descompactados.
+- Licencas: webrtc (BSD-3-Clause + patents), `webrtc-sys`/`libwebrtc`/`livekit` Apache-2.0; o `webrtc.lib` da LiveKit e compilado com
+  `ffmpeg_branding="Chrome"` + `rtc_use_h264=true` (H.264 via OpenH264 + FFmpeg): **royalties/patentes de H.264 e o LGPL/GPL do FFmpeg precisam de revisao** antes de distribuir
+  (o `webrtc-rs` nao embute codec; nosso H.264 sai do MFT do SO, mas o decode do viewer em Rust ainda precisaria de OpenH264/MF/D3D11VA).
+- Manutencao: depender de (a) binarios pre-compilados de terceiros (tag `webrtc-a545de4`), (b) API de pass-through
+  recem-criada (0.4.0 de 2026-11-04) e (c) 1 patch C++ vendorizado do `webrtc-sys` + 20 stubs de STL. O Electron atual usa o Chromium (mesmo libwebrtc), sem esses custos, mas sem a opcao de playout-delay no envio.
+- Nao testado (igual ao webrtc-rs): perda/atraso de rede, varios viewers, `--keep-turn`/TURN, AMF/QSV.

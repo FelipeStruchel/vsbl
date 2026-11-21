@@ -1,0 +1,6 @@
+lw-30-r1 48 55 61 jb 0 fps 30 cpu 11.9 kbps 219 pli 1 idr 2
+lw-30-r2 48 55 61 jb 0 fps 30 cpu 11.6 kbps 224 pli 1 idr 2
+lw-30-r3 48 55 61 jb 0 fps 30 cpu 14.1 kbps 223 pli 1 idr 2
+lw-60-r1 48 55 61 jb 0 fps 59.9 cpu 20.4 kbps 432 pli 1 idr 2
+lw-60-r2 54 61 67 jb 0 fps 59.9 cpu 18.1 kbps 436 pli 1 idr 2
+lw-60-r3 48 55 55 jb 0 fps 60 cpu 18.8 kbps 429 pli 0 idr 2

@@ -61,12 +61,13 @@ pub async fn run(signal: String, room: String, username: String, drop_turn: bool
                         p.on_connection_state_change(Some(Box::new(|s| println!("recv: connection state {s:?}"))));
                         {
                             let st = stats.clone();
+                            let rt = tokio::runtime::Handle::current(); // on_track fires on a libwebrtc thread
                             p.on_track(Some(Box::new(move |ev| {
                                 match ev.track {
                                     MediaStreamTrack::Video(t) => {
                                         println!("recv: on_track kind=video id={}", t.id());
                                         let st = st.clone();
-                                        tokio::spawn(async move {
+                                        rt.spawn(async move {
                                             let mut s = NativeVideoStream::new(t);
                                             while let Some(f) = s.next().await {
                                                 st.width.store(f.buffer.width() as u64, Ordering::Relaxed);
