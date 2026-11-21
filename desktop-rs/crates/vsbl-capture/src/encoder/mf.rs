@@ -306,6 +306,19 @@ impl Inner {
         unsafe { transform.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, mgr.as_raw() as usize) }
             .map_err(|e| err("SET_D3D_MANAGER (MFT não aceita este adaptador?)", e))?;
 
+        // Low-latency, CBR, no B-frames, long GOP. These MUST be set before the media types: the NVENC
+        // MFT ignores AVEncMPVGOPSize set afterwards and falls back to its default of one IDR per
+        // `fps` frames (Task 9c: 5 IDRs in 300 frames at 60 fps; 1 when set first).
+        let codec: Option<ICodecAPI> = transform.cast().ok();
+        set_codec(&codec, &CODECAPI_AVLowLatencyMode, VARIANT::from(true), "LowLatencyMode");
+        set_codec(&codec, &CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32), "CBR");
+        set_codec(&codec, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(cfg.bitrate_bps), "bitrate");
+        // Some MFTs (NVENC) reject this knob because they never emit B-frames in low-latency mode.
+        if let Some(c) = &codec {
+            let _ = unsafe { c.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32)) };
+        }
+        set_codec(&codec, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(gop_frames(cfg.fps)), "GOP");
+
         // Output (H.264) type first, then input (NV12).
         let (w, h) = (cfg.width, cfg.height);
         let out_t = unsafe { MFCreateMediaType() }.map_err(|e| err("MFCreateMediaType", e))?;
@@ -330,17 +343,6 @@ impl Inner {
             in_t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(|e| err("in interlace", e))?;
             transform.SetInputType(0, &in_t, 0).map_err(|e| err("SetInputType NV12", e))?;
         }
-
-        // Low-latency, CBR, no B-frames, long GOP.
-        let codec: Option<ICodecAPI> = transform.cast().ok();
-        set_codec(&codec, &CODECAPI_AVLowLatencyMode, VARIANT::from(true), "LowLatencyMode");
-        set_codec(&codec, &CODECAPI_AVEncCommonRateControlMode, VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32), "CBR");
-        set_codec(&codec, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(cfg.bitrate_bps), "bitrate");
-        // Some MFTs (NVENC) reject this knob because they never emit B-frames in low-latency mode.
-        if let Some(c) = &codec {
-            let _ = unsafe { c.SetValue(&CODECAPI_AVEncMPVDefaultBPictureCount, &VARIANT::from(0u32)) };
-        }
-        set_codec(&codec, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(gop_frames(cfg.fps)), "GOP");
 
         let seq_header = unsafe { transform.GetOutputCurrentType(0) }
             .ok()

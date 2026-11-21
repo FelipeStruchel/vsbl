@@ -190,3 +190,30 @@ fn e_forced_software_path_works_without_panic() {
         std::panic::resume_unwind(p);
     }
 }
+
+/// 9c: the NVENC MFT used to emit an IDR every `fps` frames because the GOP size was set after the
+/// media types. With the codec properties set first only the initial keyframe appears.
+#[test]
+fn f_no_periodic_keyframes_but_on_demand_still_works() {
+    let _g = lock();
+    let mut syn = Synth::new();
+    let frames: Vec<VideoFrame> = (0..4).map(|i| syn.frame(i)).collect();
+    let mut enc = select_encoder(&EncoderConfig { width: W, height: H, fps: 60, bitrate_bps: 12_000_000 }).expect("select_encoder");
+    let mut keys = vec![];
+    for i in 0..200u32 {
+        if i == 150 {
+            enc.request_keyframe();
+        }
+        let f = VideoFrame { texture: frames[(i % 4) as usize].texture.clone(), width: W, height: H, qpc_us: 1_000_000 + i as u64 * 16_667 };
+        for u in enc.encode(&f).expect("encode") {
+            if u.keyframe {
+                keys.push(i);
+            }
+        }
+    }
+    if enc.kind() == EncoderKind::Hardware {
+        assert_eq!(keys, vec![0, 150], "only the first frame and the requested one are keyframes");
+    } else {
+        assert!(keys.contains(&0) && keys.contains(&150));
+    }
+}
