@@ -10,3 +10,4 @@ desktop/native/build/
 desktop/renderer/signaling-bundle.js
 desktop/renderer/dist/
 desktop/release/
+desktop-rs/target/
