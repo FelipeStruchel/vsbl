@@ -179,7 +179,7 @@ mod win {
 
         let ctl = Arc::new(Control::default());
         let rtc = Arc::new(Rtc::new(a.width, a.height, a.playout_ext));
-        println!("libwebrtc: playout-delay field trial {}", if a.playout_ext { "ON (min=max=0)" } else { "off" });
+        println!("libwebrtc: ForceSendPlayoutDelay 0/0 field trial (vendored webrtc-sys patch) {}", if a.playout_ext { "ON" } else { "off" });
         CUR_BPS.store(a.bitrate as u64, Ordering::Relaxed);
 
         let source = match &a.window {

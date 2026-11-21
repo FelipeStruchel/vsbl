@@ -62,8 +62,10 @@ pub struct Rtc {
 
 impl Rtc {
     pub fn new(width: u32, height: u32, playout_ext: bool) -> Rtc {
-        // zero playout delay = the WebRTC-ForcePlayoutDelay field trial (min=max=0): RTPSenderVideo then
-        // stamps the playout-delay header extension (when negotiated) on every video frame.
+        // Send-side playout-delay (min=max=0). libwebrtc's public API has no knob for it, and upstream's
+        // `with_zero_playout_delay()` only sets the receive-side WebRTC-ForcePlayoutDelay trial. Our vendored
+        // webrtc-sys patch makes that same view also answer WebRTC-ForceSendPlayoutDelay=0/0, so
+        // RTPSenderVideo stamps the extension (when negotiated) on every video frame.
         let factory = if playout_ext { PeerConnectionFactory::with_zero_playout_delay() } else { PeerConnectionFactory::default() };
         let vsrc = NativeVideoSource::new_encoded(VideoResolution { width, height });
         let vtrack = factory.create_video_track("vsbl-video", vsrc.clone());

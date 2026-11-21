@@ -27,3 +27,9 @@ windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Thre
 
 [build-dependencies]
 cc = "1"
+
+# Vendored webrtc-sys 0.3.55 with a one-line patch in src/peer_connection_factory.cpp: the
+# `with_zero_playout_delay()` field-trial view also answers WebRTC-ForceSendPlayoutDelay (0/0), which makes
+# RTPSenderVideo send the playout-delay header extension. Everything else is unmodified.
+[patch.crates-io]
+webrtc-sys = { path = "vendor/webrtc-sys" }
