@@ -1,0 +1,25 @@
+lw 30fps  n=3
+  p50/p95/p99/max: 90/97/109/249,96/115/121/327,97/109/121/212
+  presentedFps: 27,26.8,26.6  droppedByBrowser: 91,91,98  framesDropped(decoder): 0,0,0  framesDecoded: 1349,1351,1351
+  nack: 39,47,45  pli(viewer): 0,0,0  pliTotal(spike): 2,4,1  keyframesDecoded: 1,1,1  packetsLost(viewer): 0,0,0  rrLostMaxOf256: 6,197,8
+  jitterBufferDelay ms: 5.9,7,6  cpu%core: 12.9,12.2,11.5  kbps: 209,238,207  bitrateChanges: 25,39,24  gccKbps: 18942,13674,17787  encTargetKbps: 18942,13674,18319  ttff: 2323,2250,2259
+lw 60fps  n=3
+  p50/p95/p99/max: 91/103/128/243,96/103/176/309,91/104/176/630
+  presentedFps: 47.8,45.6,38.2  droppedByBrowser: 293,419,274  framesDropped(decoder): 58,3,42  framesDecoded: 2616,2692,2206
+  nack: 72,97,558  pli(viewer): 4,1,10  pliTotal(spike): 8,8,12  keyframesDecoded: 4,1,9  packetsLost(viewer): 0,0,556  rrLostMaxOf256: 7,307,703
+  jitterBufferDelay ms: 9.6,12.6,12.1  cpu%core: 21.6,18.3,18.5  kbps: 430,420,431  bitrateChanges: 24,26,31  gccKbps: 18572,15322,17958  encTargetKbps: 18665,15322,17389  ttff: 2266,2281,2297
+rs_noext 60fps  n=3
+  p50/p95/p99/max: 158/175/181/546,157/170/182/273,152/170/176/218
+  presentedFps: 53.9,53.9,55.9  droppedByBrowser: 171,250,161  framesDropped(decoder): 33,2,1  framesDecoded: 2637,2695,2699
+  nack: 67,91,62  pli(viewer): 2,0,0  pliTotal(spike): 2,0,0  keyframesDecoded: 3,2,2  packetsLost(viewer): 0,0,0  rrLostMaxOf256: 11,7,7
+  jitterBufferDelay ms: 44.3,43.8,50.2  cpu%core: 17.5,18.8,19.3  kbps: 430,432,426  bitrateChanges: 7,7,10  gccKbps: 20000,20000,19893  encTargetKbps: 19747,20000,20000  ttff: 3423,2952,3034
+rs_pext 30fps  n=3
+  p50/p95/p99/max: 91/109/121/248,91/109/121/230,96/109/152/236
+  presentedFps: 27.3,27.5,26.9  droppedByBrowser: 87,80,95  framesDropped(decoder): 0,0,0  framesDecoded: 1351,1351,1348
+  nack: 38,34,43  pli(viewer): 0,0,0  pliTotal(spike): 0,0,0  keyframesDecoded: 2,2,2  packetsLost(viewer): 0,0,0  rrLostMaxOf256: 18,9,15
+  jitterBufferDelay ms: 5.3,5.3,6.3  cpu%core: 9.9,9.5,10.2  kbps: 222,220,214  bitrateChanges: 11,11,8  gccKbps: 16356,18853,16480  encTargetKbps: 17385,17955,16480  ttff: 3045,2985,2969
+rs_pext 60fps  n=3
+  p50/p95/p99/max: 102/109/175/223,91/103/163/291,91/103/139/248
+  presentedFps: 48,46.3,48.8  droppedByBrowser: 321,375,283  framesDropped(decoder): 17,34,59  framesDecoded: 2678,2655,2620
+  nack: 72,87,73  pli(viewer): 1,2,4  pliTotal(spike): 1,3,4  keyframesDecoded: 2,3,3  packetsLost(viewer): 0,0,0  rrLostMaxOf256: 7,4,14
+  jitterBufferDelay ms: 8.3,11.1,8.9  cpu%core: 16.7,18.9,15.8  kbps: 424,418,431  bitrateChanges: 9,6,21  gccKbps: 20000,18811,18919  encTargetKbps: 18905,18780,20000  ttff: 2963,2961,3415

@@ -289,3 +289,49 @@ Nao ha, portanto, vantagem de latencia de um caminho sobre o outro nesta rede li
 - Manutencao: depender de (a) binarios pre-compilados de terceiros (tag `webrtc-a545de4`), (b) API de pass-through
   recem-criada (0.4.0 de 2026-11-04) e (c) 1 patch C++ vendorizado do `webrtc-sys` + 20 stubs de STL. O Electron atual usa o Chromium (mesmo libwebrtc), sem esses custos, mas sem a opcao de playout-delay no envio.
 - Nao testado (igual ao webrtc-rs): perda/atraso de rede, varios viewers, `--keep-turn`/TURN, AMF/QSV.
+
+## Sob perda (2% + 40 ms) — Task 9d
+
+### Montagem
+- Clumsy (WinDivert, elevado pelo usuario) com filtro `udp and loopback and outbound`: `--drop 2%` + `--lag 40 ms`, so no sentido outbound (cada pacote loopback e visto uma vez, entao cada direcao e afetada uma vez: ~80 ms de RTT, ~2% de perda por direcao). Script: `tools/baseline/impair-window.ps1`.
+- Mesmo harness do 9c/9b (`viewer-e2e.mjs`, host = pagina de teste em Edge + WGC, viewer = Chrome headless, signaling real em WSL). 3 x 45 s por modo, intercalados (rs, lw, rs, lw, ... + rs sem ext a 60) dentro da mesma janela de impairment, rodadas 1..3 sequenciais, ~18 min no total. Nenhuma rodada falhou/foi repetida.
+- Modos: webrtc-rs com playout-delay 0/0 (build final do 9c), libwebrtc (9b, playout-delay 0/0), webrtc-rs **sem** a extensao (`--spike-args --no-playout-ext`, so 1080p60).
+- JSONs brutos + `summary.txt`: `docs/superpowers/baselines/loss-9d/` (inclui as duas corridas de verificacao `chk-*`, 20 s). Sumario: `tools/baseline/summarize-9d.mjs`.
+
+### Verificacao de que o impairment pegou o trafego do harness
+Corrida curta de 20 s a 1080p60 de cada spike, antes da matriz: webrtc-rs p50 36 -> 79 ms, 31 NACKs, 1 PLI, `rrLostMaxOf256`=3; libwebrtc p50 48 -> 96 ms, 32 NACKs, `rrLostMaxOf256`=171. Sem impairment os dois tinham 0 NACK/0 PLI (9b/9c). Nao ha `candidate-pair` RTT no stats do harness (campo `pair` vazio), entao a evidencia do atraso e o deslocamento do p50 (+43..+60 ms) e do `ttff`.
+
+### webrtc-rs (playout-delay 0/0) — 3 corridas por linha, em ordem
+| fps | p50/p95/p99 (ms) por corrida | max (ms) | fps apresentado | frames descartados (decoder / browser) | NACK | PLI (viewer) | keyframes decodificados | jitter-buffer (ms) | CPU (% de 1 nucleo) | kbps |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | 91/109/121 ; 91/109/121 ; 96/109/152 | 248, 230, 236 | 27.3 / 27.5 / 26.9 | 0 / 87 ; 0 / 80 ; 0 / 95 | 38, 34, 43 | 0, 0, 0 | 2, 2, 2 | 5.3, 5.3, 6.3 | 9.9, 9.5, 10.2 | 222, 220, 214 |
+| 60 | 102/109/175 ; 91/103/163 ; 91/103/139 | 223, 291, 248 | 48.0 / 46.3 / 48.8 | 17 / 321 ; 34 / 375 ; 59 / 283 | 72, 87, 73 | 1, 2, 4 | 2, 3, 3 | 8.3, 11.1, 8.9 | 16.7, 18.9, 15.8 | 424, 418, 431 |
+
+Sem perda (9c): 30/37/37 a 60 fps e 30/37/37..36/43/43 a 30 fps.
+
+### webrtc-rs SEM playout-delay (controle de perda, 1080p60)
+| fps | p50/p95/p99 (ms) | max (ms) | fps apresentado | frames descartados (decoder / browser) | NACK | PLI | keyframes | jitter-buffer (ms) | CPU | kbps |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 60 | 158/175/181 ; 157/170/182 ; 152/170/176 | 546, 273, 218 | 53.9 / 53.9 / 55.9 | 33 / 171 ; 2 / 250 ; 1 / 161 | 67, 91, 62 | 2, 0, 0 | 3, 2, 2 | 44.3, 43.8, 50.2 | 17.5, 18.8, 19.3 | 430, 432, 426 |
+
+Sem perda (9c, mesmo build, controle): 85-91/97-103/103-109 ms.
+
+### libwebrtc (playout-delay 0/0)
+| fps | p50/p95/p99 (ms) por corrida | max (ms) | fps apresentado | frames descartados (decoder / browser) | NACK | PLI (viewer / spike) | keyframes decodificados | jitter-buffer (ms) | CPU | kbps |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 30 | 90/97/109 ; 96/115/121 ; 97/109/121 | 249, 327, 212 | 27.0 / 26.8 / 26.6 | 0 / 91 ; 0 / 91 ; 0 / 98 | 39, 47, 45 | 0/2, 0/4, 0/1 | 1, 1, 1 | 5.9, 7.0, 6.0 | 12.9, 12.2, 11.5 | 209, 238, 207 |
+| 60 | 91/103/128 ; 96/103/176 ; 91/104/176 | 243, 309, 630 | 47.8 / 45.6 / 38.2 | 58 / 293 ; 3 / 419 ; 42 / 274 | 72, 97, 558 | 4/8, 1/8, 10/12 | 4, 1, 9 | 9.6, 12.6, 12.1 | 21.6, 18.3, 18.5 | 430, 420, 431 |
+
+Sem perda (9b): ~48/55/61 ms.  A corrida 60-r3 teve rajada de perda real: 556 pacotes perdidos no viewer, 9 keyframes, `rrLostMaxOf256`=703 (>100% por ser soma de relatorios; rajada longa), 38 fps apresentados, max 630 ms.
+
+### Bitrate / controle de congestionamento
+- O conteudo de teste e quase estatico (~210-230 kbps a 30 fps, ~420-430 kbps a 60 fps), entao o bitrate real nao mudou com a perda nas duas engines; 2% de perda e 80 ms de RTT tambem nao derrubaram a estimativa do GCC abaixo de 13 Mbps.
+- libwebrtc: GCC reagiu (23-39 `bitrateChanges` por corrida, estimativa final 13.7-18.9 Mbps, `set_bitrate` do encoder acompanhou a estimativa); webrtc-rs: o laco RTCP simples tambem muda o alvo (6-21 mudancas) mas so sobe/desce na faixa 16-20 Mbps (teto do spike = 20 Mbps; chegou nele nas corridas sem ext e com ext a 60 fps) — com perda de 2% nao ha evidencia de que ele reduza, e perdas de rajada (`rrLostMaxOf256` 18/256 = 7%) nao o fizeram cair. Reacao real a congestionamento nao foi exercitada (precisaria de limite de banda, nao so perda).
+- Contagens de **freeze** (`freezeCount`/`totalFreezesDuration`) nao estao no `statsDelta` do harness e nao foram coletadas; as proxies sao fps apresentado, frames descartados e o max da latencia (ver tabelas).
+
+### Leitura (honesta, n=3 por modo, spread entre corridas grande)
+- **O playout 0/0 nao explode o p99 sob perda.** A 60 fps, p50 com ext ~91-102 ms contra ~152-158 ms sem ext (-60 ms), p95 103-109 contra 170-175, p99 139-175 contra 176-182: mais baixo ou igual, nunca pior; os piores max (630/546 ms) apareceram em 1 corrida cada (lw 60 e rs sem ext). O ganho do 0/0 que era ~55 ms sem perda continua ~55-60 ms em p50 com perda (a perda soma ~55-65 ms ao p50 em ambos: +40 ms de lag + retransmissoes por NACK a ~80 ms de RTT).
+- **Mas ele cobra em fluidez a 60 fps**: com ext, fps apresentado 46-49, decoder descartou 17-59 frames e houve 1-4 PLIs por corrida; sem ext 54-56 fps, 1-33 descartados, 0-2 PLI. Sem o jitter-buffer (jitter-buffer ~8-11 ms contra ~44-50 ms) os pacotes retransmitidos chegam tarde demais e o frame e descartado/pede keyframe em vez de esperar. Trade: menos latencia, mais frames perdidos (visualmente: stutter/macroblocos ate o proximo keyframe). A 30 fps (so ext) o fps apresentado e ~27 (cerca de 10% abaixo do nominal, com 2% de perda de pacote por direcao: um frame 1080p ocupa varios pacotes). Nao testamos 30 fps sem ext, entao nao da pra dizer se isso e pior que sem 0/0.
+- **Motores: sem diferenca clara.** p50 e p95 praticamente iguais (rs 91-102 / lw 90-97 a 30 e 60 fps), p99 rs 121-175 vs lw 109-176; lw teve a pior corrida (60-r3) mas rs 60-r1/r2 tambem passaram de 160 ms de p99. Com n=3 e perda aleatoria nao ha base para dizer que um degrada menos. O offset de ~12 ms de lw sem perda (fase do vsync) e menor que o ruido sob perda. libwebrtc usa mais CPU (11.5-13 % a 30, 18-22 % a 60 contra 9.5-10 % e 16-19 %).
+- **Nao observamos freeze longo** (max de latencia < 330 ms em 14 de 15 corridas; 1 corrida lw 630 ms; 1 rs sem ext 546 ms), mas isso nao e medicao de freeze real (ver acima).
+- Limites: perda uniforme aleatoria e atraso fixo em loopback; sem jitter, sem reordenacao, sem rajadas controladas, sem limite de banda, sem TURN/Internet real; harness mede ate o callback rVFC no Chrome headless (sem scan-out). Resultado serve para comparar as duas engines e o 0/0 entre si, nao como numero absoluto de campo. Sem decisao aqui (Task 10).
