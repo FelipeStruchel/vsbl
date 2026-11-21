@@ -1,0 +1,29 @@
+[package]
+name = "rtc-libwebrtc-spike"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone workspace (see rtc-webrtcrs): throw-away dependency tree, vsbl-capture by path.
+[workspace]
+
+[dependencies]
+vsbl-capture = { path = "../../crates/vsbl-capture" }
+# LiveKit's libwebrtc wrapper: prebuilt Google libwebrtc (static lib) + a cxx C++ layer. 0.4.x exposes
+# the pre-encoded pass-through (NativeVideoSource::new_encoded / capture_encoded_frame), so no own shim.
+libwebrtc = "=0.4.2"
+rust_socketio = { version = "0.6", features = ["async"] }
+tokio = { version = "1", features = ["full"] }
+tokio-stream = "0.1"
+futures = "0.3"
+bytes = "1"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rand = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common"] }
+
+[build-dependencies]
+cc = "1"
