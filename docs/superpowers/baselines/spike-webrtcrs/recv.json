@@ -1,0 +1,19 @@
+{
+  "engine": "webrtcrs",
+  "mode": "recv",
+  "seconds": 10,
+  "browserOutbound": null,
+  "spikeReceived": {
+    "rtpPackets": 2080,
+    "accessUnits": 294,
+    "keyframesIn": 4,
+    "decodedFrames": 294,
+    "decodedSize": "1280x720",
+    "decodeErrors": 0,
+    "audioPackets": 0,
+    "avgDecodedFps": 29.4
+  },
+  "codecLines": [
+    "recv: on_track kind=video codec=video/H264 ssrc=2725904758"
+  ]
+}

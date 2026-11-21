@@ -1,0 +1,108 @@
+{
+  "engine": "webrtcrs",
+  "mode": "send",
+  "requested": "1080p30",
+  "seconds": 60,
+  "viewer": {
+    "resolution": "1920x1080",
+    "stripY": 80,
+    "stripYRange": [
+      72,
+      88
+    ],
+    "presentedFps": 30,
+    "framesSampled": 1799,
+    "undecodableSamples": 0,
+    "droppedByBrowser": 0
+  },
+  "latencyHistogramMs": {
+    "73": 40,
+    "78": 17,
+    "79": 154,
+    "80": 2,
+    "84": 36,
+    "85": 281,
+    "86": 3,
+    "90": 2,
+    "91": 186,
+    "92": 24,
+    "96": 9,
+    "97": 782,
+    "98": 17,
+    "103": 50,
+    "104": 2,
+    "109": 38,
+    "110": 2,
+    "114": 1,
+    "115": 100,
+    "116": 46,
+    "121": 4,
+    "122": 3
+  },
+  "latencyMs": {
+    "p50": 97,
+    "p95": 115,
+    "p99": 116,
+    "max": 122,
+    "samples": 1799
+  },
+  "timeToFirstFrameMs": 2547,
+  "webrtcStats": {
+    "pair": {
+      "local": "host",
+      "remote": "host",
+      "protocol": "udp",
+      "rttMs": 0
+    },
+    "audio": {
+      "codec": "audio/opus",
+      "packetsReceived": 3807,
+      "packetsLost": 0,
+      "totalAudioEnergy": 0,
+      "jitter": 0
+    },
+    "video": {
+      "codec": "video/H264",
+      "fmtp": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+      "framesDecoded": 2282,
+      "framesDropped": 0,
+      "framesPerSecond": 30,
+      "keyFramesDecoded": 77,
+      "packetsReceived": 3477,
+      "packetsLost": 0,
+      "nackCount": 0,
+      "pliCount": 0,
+      "firCount": 0,
+      "freezeCount": 0,
+      "frameWidth": 1920,
+      "frameHeight": 1080,
+      "jitterBufferDelayMs": 40.439745398773,
+      "totalDecodeTimeMs": 0.4295324276950043
+    },
+    "remoteVideoM": "m=video 51170 UDP/TLS/RTP/SAVPF 102",
+    "remoteVideoRtpmaps": 1
+  },
+  "spike": {
+    "avgKbpsOut": 299.35,
+    "avgFramesPerSec": 30,
+    "avgAudioPktsPerSec": 50.001666666666665,
+    "avgCpuPctOfOneCore": 8.593333333333332,
+    "writeLatencyMs": {
+      "p50": 5.181500000000001,
+      "p95": 13.764999999999995,
+      "p99max": 15.84
+    },
+    "lastGccEstimateKbps": 20000,
+    "lastEncoderTargetKbps": 19102,
+    "pliTotal": 0,
+    "keyframesWritten": 76,
+    "rrLostMaxOf256": 0,
+    "writeErrors": 0,
+    "bitrateChanges": 6,
+    "negotiated": [
+      "negotiated video: video/H264 pt=102 fmtp=level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+      "negotiated audio: audio/opus pt=111"
+    ],
+    "encoder": "encoder: kind=Hardware name=NVIDIA H.264 Encoder MFT [VEN_10DE]"
+  }
+}
