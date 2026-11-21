@@ -1,0 +1,226 @@
+{
+  "engine": "webrtcrs",
+  "mode": "send",
+  "requested": "1080p60",
+  "seconds": 45,
+  "viewer": {
+    "resolution": "1920x1080",
+    "stripY": 120,
+    "stripYRange": [
+      72,
+      168
+    ],
+    "presentedFps": 58.6,
+    "framesSampled": 2639,
+    "undecodableSamples": 0,
+    "droppedByBrowser": 0
+  },
+  "latencyHistogramMs": {
+    "90": 5,
+    "91": 168,
+    "92": 9,
+    "96": 28,
+    "97": 646,
+    "98": 50,
+    "99": 1,
+    "102": 7,
+    "103": 792,
+    "104": 65,
+    "108": 2,
+    "109": 601,
+    "110": 80,
+    "112": 1,
+    "114": 1,
+    "115": 140,
+    "116": 33,
+    "121": 8,
+    "122": 2
+  },
+  "latencyMs": {
+    "p50": 103,
+    "p95": 115,
+    "p99": 116,
+    "max": 122,
+    "samples": 2639
+  },
+  "timeToFirstFrameMs": 2534,
+  "experiment": {
+    "viewerHint": null,
+    "spikeArgs": [
+      "--rtp-ts",
+      "emit"
+    ],
+    "env": null
+  },
+  "statsDelta": {
+    "framesDecoded": 2701,
+    "jitterBufferDelayMs": 46.6030488707886,
+    "jitterBufferTargetDelayMs": 54.38763420955201,
+    "jitterBufferMinimumDelayMs": 11.306339503887449,
+    "decodeMs": 0.4228259903739355,
+    "processingDelayMs": 47.05231062569418,
+    "assemblyMs": 0.004160310995927434,
+    "interFrameDelayMs": 16.666419844502038,
+    "keyFramesDecoded": 45,
+    "pli": 0,
+    "nack": 0,
+    "packetsLost": 0,
+    "framesDropped": 0
+  },
+  "budget": {
+    "joinedFrames": 2608,
+    "viewerFrames": 2639,
+    "senderFrames": 3825,
+    "noReceiveTime": 0,
+    "stages": {
+      "paint_to_wgc": {
+        "mean": 31.06,
+        "p50": 30.7,
+        "p95": 36.5,
+        "p99": 37.07,
+        "n": 2608
+      },
+      "wgc_to_enc_start": {
+        "mean": 2.42,
+        "p50": 2.31,
+        "p95": 10.39,
+        "p99": 11.4,
+        "n": 2608
+      },
+      "encode": {
+        "mean": 1.98,
+        "p50": 1.99,
+        "p95": 2.32,
+        "p99": 2.64,
+        "n": 2608
+      },
+      "enc_end_to_write": {
+        "mean": 0.02,
+        "p50": 0.02,
+        "p95": 0.03,
+        "p99": 0.07,
+        "n": 2608
+      },
+      "write_sample": {
+        "mean": 0.01,
+        "p50": 0.01,
+        "p95": 0.03,
+        "p99": 0.05,
+        "n": 2608
+      },
+      "write_to_receive": {
+        "mean": 1.58,
+        "p50": 0.19,
+        "p95": 16.44,
+        "p99": 17.01,
+        "n": 2608
+      },
+      "receive_to_presentation": {
+        "mean": 62.04,
+        "p50": 62,
+        "p95": 65.1,
+        "p99": 65.5,
+        "n": 2608
+      },
+      "presentation_to_callback": {
+        "mean": 3.93,
+        "p50": 5.4,
+        "p95": 6,
+        "p99": 6.1,
+        "n": 2608
+      },
+      "total": {
+        "mean": 103.05,
+        "p50": 103,
+        "p95": 115,
+        "p99": 116,
+        "n": 2608
+      },
+      "decode_processing": {
+        "mean": 0.38,
+        "p50": 0.2,
+        "p95": 1.4,
+        "p99": 2.4,
+        "n": 2608
+      },
+      "display_after_presentation": {
+        "mean": 5.99,
+        "p50": 6,
+        "p95": 6.1,
+        "p99": 6.1,
+        "n": 2608
+      },
+      "keyframe_total": null
+    },
+    "sumOfStageMeansMs": 103.04,
+    "sumKeys": [
+      "paint_to_wgc",
+      "wgc_to_enc_start",
+      "encode",
+      "enc_end_to_write",
+      "write_sample",
+      "write_to_receive",
+      "receive_to_presentation",
+      "presentation_to_callback"
+    ],
+    "note": "processingDuration (decode_processing) is a sub-part of receive_to_presentation; display_after_presentation is expectedDisplayTime-presentationTime (informational, headless viewer)."
+  },
+  "webrtcStats": {
+    "pair": {
+      "local": "host",
+      "remote": "host",
+      "protocol": "udp",
+      "rttMs": 0
+    },
+    "audio": {
+      "codec": "audio/opus",
+      "packetsReceived": 3103,
+      "packetsLost": 0,
+      "totalAudioEnergy": 0,
+      "jitter": 0
+    },
+    "video": {
+      "codec": "video/H264",
+      "fmtp": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+      "framesDecoded": 3724,
+      "framesDropped": 0,
+      "framesPerSecond": 60,
+      "keyFramesDecoded": 63,
+      "packetsReceived": 4841,
+      "packetsLost": 0,
+      "nackCount": 0,
+      "pliCount": 0,
+      "firCount": 0,
+      "freezeCount": 0,
+      "frameWidth": 1920,
+      "frameHeight": 1080,
+      "jitterBufferDelayMs": 39.741315520945214,
+      "totalDecodeTimeMs": 0.49310982814178306
+    },
+    "remoteVideoM": "m=video 61403 UDP/TLS/RTP/SAVPF 102",
+    "remoteVideoRtpmaps": 1
+  },
+  "spike": {
+    "avgKbpsOut": 483.0888888888889,
+    "avgFramesPerSec": 60.00222222222222,
+    "avgAudioPktsPerSec": 49.973333333333336,
+    "avgCpuPctOfOneCore": 17.364444444444448,
+    "writeLatencyMs": {
+      "p50": 5.679777777777779,
+      "p95": 13.740444444444448,
+      "p99max": 17.25
+    },
+    "lastGccEstimateKbps": 20000,
+    "lastEncoderTargetKbps": 18341,
+    "pliTotal": 0,
+    "keyframesWritten": 62,
+    "rrLostMaxOf256": 0,
+    "writeErrors": 0,
+    "bitrateChanges": 3,
+    "negotiated": [
+      "negotiated video: video/H264 pt=102 fmtp=level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f",
+      "negotiated audio: audio/opus pt=111"
+    ],
+    "encoder": "encoder: kind=Hardware name=NVIDIA H.264 Encoder MFT [VEN_10DE]"
+  }
+}
