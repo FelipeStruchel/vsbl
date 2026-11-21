@@ -6,6 +6,7 @@ pub enum CaptureError {
     Unsupported(String),
     Device(String),
     NoEncoder,
+    Video(String),
     Io(String),
 }
 
@@ -17,6 +18,7 @@ impl fmt::Display for CaptureError {
             }
             CaptureError::Unsupported(m) => write!(f, "Não suportado: {m}"),
             CaptureError::Device(m) => write!(f, "Erro no dispositivo de áudio: {m}"),
+            CaptureError::Video(m) => write!(f, "Erro na captura de vídeo: {m}"),
             CaptureError::NoEncoder => write!(f, "Nenhum codificador disponível."),
             CaptureError::Io(m) => write!(f, "Erro de E/S: {m}"),
         }
