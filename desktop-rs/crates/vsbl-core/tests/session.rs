@@ -338,3 +338,54 @@ async fn go_live_before_join_and_twice_fail() {
     assert_eq!(rig.session.go_live(opts()).await, Err(vsbl_core::SessionError::AlreadyLive));
     rig.session.shutdown().await;
 }
+
+#[tokio::test]
+async fn fatal_media_failure_stops_the_live_session_and_says_so() {
+    let _url = url_or_skip!();
+    use vsbl_core::{MediaFailure, MediaOut};
+    let (mut rig, _vs) = go_live_with_viewers(1).await;
+    let sink = rig.media.state.sinks.lock().unwrap()[0].clone();
+    sink.send(MediaOut::Failed(MediaFailure::fatal("janela fechada"))).unwrap();
+    next_event(&mut rig.events, "MediaFailed", |e| matches!(e, SessionEvent::MediaFailed { fatal: true, message } if message == "janela fechada")).await;
+    next_event(&mut rig.events, "LiveChanged(false)", |e| matches!(e, SessionEvent::LiveChanged(false))).await;
+    assert!(!rig.session.is_live());
+    assert_eq!(rig.media.state.stops.load(Ordering::SeqCst), 1);
+    assert!(rig.engine.shared.closed.lock().unwrap()[0]);
+    rig.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn media_notice_keeps_the_session_live() {
+    let _url = url_or_skip!();
+    use vsbl_core::{MediaFailure, MediaOut};
+    let (mut rig, _vs) = go_live_with_viewers(1).await;
+    let sink = rig.media.state.sinks.lock().unwrap()[0].clone();
+    sink.send(MediaOut::Failed(MediaFailure::notice("áudio indisponível"))).unwrap();
+    next_event(&mut rig.events, "MediaFailed notice", |e| matches!(e, SessionEvent::MediaFailed { fatal: false, .. })).await;
+    assert!(rig.session.is_live());
+    assert_eq!(rig.media.state.stops.load(Ordering::SeqCst), 0);
+    rig.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn switch_that_cannot_even_restore_the_old_source_goes_not_live() {
+    let _url = url_or_skip!();
+    let (mut rig, _vs) = go_live_with_viewers(1).await;
+    rig.media.state.fail_starts.store(2, Ordering::SeqCst); // the new source AND the restore fail
+    assert!(rig.session.switch_source(SourceSpec::Monitor(1), "720p", 30).await.is_err());
+    assert!(!rig.session.is_live());
+    next_event(&mut rig.events, "MediaFailed", |e| matches!(e, SessionEvent::MediaFailed { fatal: true, .. })).await;
+    next_event(&mut rig.events, "LiveChanged(false)", |e| matches!(e, SessionEvent::LiveChanged(false))).await;
+    rig.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn source_resolution_reaches_the_engine() {
+    let _url = url_or_skip!();
+    use vsbl_core::MediaOut;
+    let (rig, _vs) = go_live_with_viewers(1).await;
+    let sink = rig.media.state.sinks.lock().unwrap()[0].clone();
+    sink.send(MediaOut::Resolution { width: 2560, height: 1440 }).unwrap();
+    wait_until("resolution applied", || rig.engine.shared.resolutions.lock().unwrap().as_slice() == [(2560, 1440)]).await;
+    rig.session.shutdown().await;
+}

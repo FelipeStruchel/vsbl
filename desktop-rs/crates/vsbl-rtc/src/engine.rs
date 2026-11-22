@@ -109,6 +109,9 @@ pub trait PeerEngine: Send + Sync {
     fn push_video(&self, _unit: &EncodedUnit) -> bool {
         false
     }
+    /// The encoded picture size changed (source switch / window resized). Engines that label frames with a
+    /// resolution take it here; the default ignores it.
+    fn set_resolution(&self, _width: u32, _height: u32) {}
     /// Same as `push_video`, for PCM audio.
     fn push_audio_pcm(&self, _pcm: &[i16]) -> bool {
         false

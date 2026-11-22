@@ -20,6 +20,7 @@ pub struct FakeShared {
     /// Behave like libwebrtc: one shared media source, units taken once at engine level.
     pub shared_source: std::sync::atomic::AtomicBool,
     pub engine_video: Mutex<Vec<u8>>,
+    pub resolutions: Mutex<Vec<(u32, u32)>>,
 }
 
 #[derive(Clone, Default)]
@@ -89,6 +90,10 @@ impl PeerEngine for FakeEngine {
         }
         self.shared.engine_video.lock().unwrap().push(unit.data.first().copied().unwrap_or(0));
         true
+    }
+
+    fn set_resolution(&self, width: u32, height: u32) {
+        self.shared.resolutions.lock().unwrap().push((width, height));
     }
 
     fn new_connection(&self, ice: &[IceServer], on_event: EventTx) -> Box<dyn PeerConnection> {

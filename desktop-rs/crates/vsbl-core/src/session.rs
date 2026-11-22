@@ -30,7 +30,7 @@ use vsbl_signaling::{PeerInfo, RoomJoined, SignalingClient, SignalingError, Sign
 use crate::bitrate::BitrateSmoother;
 #[cfg(not(windows))]
 use crate::media::NoMedia;
-use crate::media::{MediaBackend, MediaOut, MediaRequest, MediaSource, SourceSpec};
+use crate::media::{MediaBackend, MediaFailure, MediaOut, MediaRequest, MediaSource, SourceSpec};
 use crate::quality::{default_bitrate_bps, find_quality_preset};
 use crate::retry::RetryScheduler;
 
@@ -82,6 +82,9 @@ pub enum SessionEvent {
     LiveChanged(bool),
     /// Encoder bitrate changed by congestion control (after smoothing).
     BitrateApplied(u32),
+    /// The capture/encoder side broke by itself. `fatal`: the live session was stopped (a `LiveChanged(false)`
+    /// follows); otherwise only a notice (audio lost, encoder fell back to software, ...).
+    MediaFailed { fatal: bool, message: String },
     /// Server error (`password-required`, `password-incorrect`, room full, ...) or an internal failure.
     Error { code: String, message: String },
 }
@@ -653,10 +656,25 @@ impl Actor {
         if !self.live() {
             return;
         }
-        let Some(h) = self.hub.as_mut() else { return };
         match out {
-            MediaOut::Video(u) => h.push_video(&u),
-            MediaOut::AudioPcm(p) => h.push_audio_pcm(&p),
+            MediaOut::Failed(MediaFailure { fatal, message }) => {
+                eprintln!("vsbl-core: media {}: {message}", if fatal { "failed" } else { "notice" });
+                self.emit(SessionEvent::MediaFailed { fatal, message });
+                if fatal {
+                    self.stop_live();
+                }
+            }
+            MediaOut::Resolution { width, height } => self.engine.set_resolution(width, height),
+            MediaOut::Video(u) => {
+                if let Some(h) = self.hub.as_mut() {
+                    h.push_video(&u);
+                }
+            }
+            MediaOut::AudioPcm(p) => {
+                if let Some(h) = self.hub.as_mut() {
+                    h.push_audio_pcm(&p);
+                }
+            }
         }
     }
 
@@ -721,6 +739,8 @@ impl Actor {
         if let Some(mut m) = self.media.take() {
             m.stop();
         }
+        // Whatever the old source queued (units, a late failure notice) must not reach the new one.
+        while self.media_rx.try_recv().is_ok() {}
         match self.backend.start(&req, self.media_tx.clone()) {
             Ok(src) => {
                 self.media = Some(src);
@@ -729,8 +749,16 @@ impl Actor {
                 Ok(())
             }
             Err(e) => {
-                if let Ok(src) = self.backend.start(&old_req, self.media_tx.clone()) {
-                    self.media = Some(src);
+                match self.backend.start(&old_req, self.media_tx.clone()) {
+                    Ok(src) => self.media = Some(src),
+                    Err(e2) => {
+                        // Neither the new nor the old source runs: never stay "live" with nothing flowing.
+                        self.emit(SessionEvent::MediaFailed {
+                            fatal: true,
+                            message: format!("falha ao trocar a fonte ({e}) e ao restaurar a anterior ({e2})"),
+                        });
+                        self.stop_live();
+                    }
                 }
                 Err(e)
             }

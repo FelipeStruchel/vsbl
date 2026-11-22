@@ -168,6 +168,11 @@ mod win {
         }
     }
 
+    /// OpenH264 on the CPU, whatever hardware exists (mid-stream fallback when the hardware encoder dies).
+    pub fn select_software_encoder(cfg: &EncoderConfig) -> Result<Box<dyn VideoEncoder>, CaptureError> {
+        Ok(Box::new(software::SoftwareEncoder::new(cfg)?))
+    }
+
     /// Hardware MFT first; software (OpenH264) only when no hardware encoder is usable.
     pub fn select_encoder(cfg: &EncoderConfig) -> Result<Box<dyn VideoEncoder>, CaptureError> {
         if cfg.width == 0 || cfg.height == 0 || cfg.fps == 0 || cfg.bitrate_bps == 0 {
@@ -187,6 +192,46 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_skipped_frame_does_not_stick_inflight() {
+        let mut t = OutputTracker::default();
+        t.on_input(1);
+        assert_eq!(t.inflight(), 1);
+        assert!(t.on_timeout().is_ok());
+        assert_eq!(t.inflight(), 0, "resynced");
+        assert_eq!(t.pts_len(), 0);
+        // next frame works normally and clears the skip streak
+        t.on_input(2);
+        assert_eq!(t.on_output(), Some(2));
+        assert_eq!(t.inflight(), 0);
+        let (full, short) = (Duration::from_millis(500), Duration::from_millis(40));
+        assert_eq!(t.wait_budget(full, short), full);
+    }
+
+    #[test]
+    fn budget_shrinks_after_a_skip_and_a_stuck_encoder_is_reported() {
+        let mut t = OutputTracker::default();
+        let (full, short) = (Duration::from_millis(500), Duration::from_millis(40));
+        for i in 0..4 {
+            t.on_input(i);
+            assert!(t.on_timeout().is_ok());
+            assert_eq!(t.wait_budget(full, short), short);
+        }
+        t.on_input(9);
+        assert_eq!(t.on_timeout(), Err(5));
+    }
+
+    #[test]
+    fn pts_queue_is_bounded() {
+        let mut t = OutputTracker::default();
+        for i in 0..1000 {
+            t.push_pts(i);
+        }
+        assert_eq!(t.pts_len(), 16);
+        assert_eq!(t.on_output(), Some(1000 - 16));
+    }
 
     const SPS: &[u8] = &[0, 0, 0, 1, 0x67, 1, 2];
     const PPS: &[u8] = &[0, 0, 0, 1, 0x68, 3];

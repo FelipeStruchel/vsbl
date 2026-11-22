@@ -34,6 +34,29 @@ pub enum MediaOut {
     Video(EncodedUnit),
     /// Interleaved 48 kHz stereo PCM.
     AudioPcm(Vec<i16>),
+    /// The encoded picture size changed (first frame, or the source switched to a different size): sent
+    /// before the first unit of that size so the transport can label frames correctly.
+    Resolution { width: u32, height: u32 },
+    /// Something in the source broke on its own (capture item closed, encoder dead, audio gone).
+    Failed(MediaFailure),
+}
+
+/// A source-side failure reported through the sink. `fatal`: the stream cannot continue and `Session` stops
+/// the live session; otherwise it is only a notice (e.g. audio lost, video still flowing, or the encoder
+/// fell back to software).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaFailure {
+    pub fatal: bool,
+    pub message: String,
+}
+
+impl MediaFailure {
+    pub fn fatal(message: impl Into<String>) -> Self {
+        Self { fatal: true, message: message.into() }
+    }
+    pub fn notice(message: impl Into<String>) -> Self {
+        Self { fatal: false, message: message.into() }
+    }
 }
 
 pub type MediaSink = UnboundedSender<MediaOut>;
@@ -70,6 +93,8 @@ pub struct FakeMediaState {
     pub keyframes: AtomicU32,
     pub bitrates: Mutex<Vec<u32>>,
     pub fail_next_start: AtomicBool,
+    /// Number of upcoming `start` calls that fail (in addition to `fail_next_start`).
+    pub fail_starts: AtomicU32,
 }
 
 /// Records every call; tests push media through `state.sinks`.
@@ -102,7 +127,12 @@ impl MediaSource for FakeSource {
 
 impl MediaBackend for FakeMedia {
     fn start(&self, req: &MediaRequest, sink: MediaSink) -> Result<Box<dyn MediaSource>, SessionError> {
-        if self.state.fail_next_start.swap(false, Ordering::SeqCst) {
+        let left = self.state.fail_starts.load(Ordering::SeqCst);
+        let counted = left > 0;
+        if counted {
+            self.state.fail_starts.store(left - 1, Ordering::SeqCst);
+        }
+        if counted || self.state.fail_next_start.swap(false, Ordering::SeqCst) {
             return Err(SessionError::Media("fake start failure".into()));
         }
         self.state.starts.lock().unwrap().push(req.clone());

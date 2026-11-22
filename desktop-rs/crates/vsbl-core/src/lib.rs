@@ -9,5 +9,5 @@ pub mod session;
 #[cfg(windows)]
 pub mod media_win;
 
-pub use media::{FakeMedia, MediaBackend, MediaOut, MediaRequest, MediaSink, MediaSource, SourceSpec};
+pub use media::{FakeMedia, MediaBackend, MediaFailure, MediaOut, MediaRequest, MediaSink, MediaSource, SourceSpec};
 pub use session::{Session, SessionError, SessionEvent, ShareOptions, SignalingStatus};

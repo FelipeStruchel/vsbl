@@ -262,6 +262,10 @@ fn build_pc(shared: &Arc<Shared>, ice: &[IceServer], on_event: &EventTx, connect
 }
 
 impl PeerEngine for LibwebrtcEngine {
+    fn set_resolution(&self, width: u32, height: u32) {
+        LibwebrtcEngine::set_resolution(self, width, height);
+    }
+
     fn new_connection(&self, ice: &[IceServer], on_event: EventTx) -> Box<dyn PeerConnection> {
         let shared = self.shared.clone();
         let id = shared.next_id.fetch_add(1, Ordering::Relaxed);

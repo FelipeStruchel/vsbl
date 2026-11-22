@@ -313,7 +313,7 @@ mod win {
 
     struct Shared {
         latest: Mutex<Option<Latest>>,
-        closed: AtomicBool,
+        closed: Arc<AtomicBool>,
     }
 
     pub struct VideoCapture {
@@ -375,7 +375,7 @@ mod win {
             let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&winrt_dev, fmt, 2, size)
                 .map_err(|e| err("CreateFreeThreaded", e))?;
             let pool = Arc::new(Ag(pool));
-            let shared = Arc::new(Shared { latest: Mutex::new(None), closed: AtomicBool::new(false) });
+            let shared = Arc::new(Shared { latest: Mutex::new(None), closed: Arc::new(AtomicBool::new(false)) });
             let tracker = Arc::new(Mutex::new(SizeTracker::new(
                 size.Width.max(1) as u32,
                 size.Height.max(1) as u32,
@@ -512,6 +512,11 @@ mod win {
         /// True once the captured item went away (window closed / monitor removed).
         pub fn is_closed(&self) -> bool {
             self.shared.closed.load(Ordering::SeqCst)
+        }
+
+        /// The flag behind `is_closed`, for a watcher that must not own the capture.
+        pub fn closed_flag(&self) -> Arc<AtomicBool> {
+            self.shared.closed.clone()
         }
 
         pub fn stop(mut self) {

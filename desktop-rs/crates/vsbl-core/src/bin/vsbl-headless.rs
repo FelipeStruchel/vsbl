@@ -135,6 +135,8 @@ mod win {
 
     pub async fn run() -> Res<i32> {
         let a = parse()?;
+        // Process-exclusion audio capture needs Windows 10 build 20348+: fail early and clearly.
+        vsbl_capture::platform::ensure_platform_supported()?;
         let t0 = Instant::now();
         let ms = move || t0.elapsed().as_millis();
         let q = find_quality_preset(&a.quality);
@@ -191,6 +193,10 @@ mod win {
                     }
                     SessionEvent::LiveChanged(l) => println!("LIVE {l} t={}ms", ms()),
                     SessionEvent::BitrateApplied(b) => { last_bps = b; println!("bitrate: encoder -> {} kbps", b / 1000); }
+                    SessionEvent::MediaFailed { fatal, message } => {
+                        eprintln!("MEDIA-FAILED fatal={fatal} {message}");
+                        if fatal { code = 6; break; }
+                    }
                     SessionEvent::Error { code: c, message } => { eprintln!("session error: {c} {message}"); if c == "password-required" || c == "password-incorrect" { code = 5; break; } }
                 },
                 Some(line) = cmd_rx.recv() => {
