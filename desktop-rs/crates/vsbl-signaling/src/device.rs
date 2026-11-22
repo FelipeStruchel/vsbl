@@ -18,7 +18,13 @@ fn read_token(path: &Path) -> Option<String> {
 
 fn write_token(dir: &Path, token: &str) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    std::fs::write(dir.join(FILE), serde_json::json!({ "token": token }).to_string())
+    // Temp file + rename: a crash mid-write must never leave a truncated session.json (that would read as
+    // "no token", silently minting a new identity and losing room ownership).
+    let tmp = dir.join(format!("{FILE}.tmp"));
+    std::fs::write(&tmp, serde_json::json!({ "token": token }).to_string())?;
+    std::fs::rename(&tmp, dir.join(FILE)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
 
 /// Electron's userData dir for the legacy desktop app (productName "vsbl"):
@@ -89,5 +95,15 @@ mod tests {
         assert_eq!(load_or_create_client_id_with_legacy(new.path(), Some(old.path())).unwrap(), "mine");
         std::fs::write(new.path().join("session.json"), "not json").unwrap();
         assert_eq!(load_or_create_client_id_with_legacy(new.path(), Some(old.path())).unwrap(), "legacy");
+    }
+
+    #[test]
+    fn write_leaves_no_temp_file_and_overwrites_atomically() {
+        let d = tempfile::tempdir().unwrap();
+        write_token(d.path(), "one").unwrap();
+        write_token(d.path(), "two").unwrap();
+        assert_eq!(read_token(&d.path().join(FILE)).as_deref(), Some("two"));
+        let names: Vec<_> = std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from(FILE)]);
     }
 }
