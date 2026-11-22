@@ -7,6 +7,9 @@
 //! `1` disconnect, `2` event, `4` connect error). An event is `42["name",arg]`.
 //! The server pings (`2`); we answer `3`.
 
+use std::sync::Mutex;
+use std::time::Duration;
+
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -24,6 +27,8 @@ pub enum SignalingError {
     Handshake(String),
     #[error("client closed")]
     Closed,
+    #[error("timed out: {0}")]
+    Timeout(&'static str),
 }
 
 impl From<tokio_tungstenite::tungstenite::Error> for SignalingError {
@@ -52,7 +57,30 @@ enum Cmd {
 
 pub struct SignalingClient {
     client_id: String,
+    resume_token: Mutex<Option<String>>,
     tx: mpsc::UnboundedSender<Cmd>,
+}
+
+/// Timing knobs of a connection (defaults for production; tests shrink them).
+#[derive(Debug, Clone)]
+pub struct ConnectOptions {
+    /// Budget for the whole websocket + engine.io + socket.io handshake.
+    pub handshake_timeout: Duration,
+    /// Overrides the server's `pingInterval`/`pingTimeout` (ms) from the OPEN packet. Test hook.
+    pub ping_override: Option<(u64, u64)>,
+}
+
+impl Default for ConnectOptions {
+    fn default() -> Self {
+        Self { handshake_timeout: Duration::from_secs(10), ping_override: None }
+    }
+}
+
+/// `(pingInterval, pingTimeout)` from the engine.io OPEN packet body (`0{...}`), server defaults if absent.
+fn parse_open(open: &str) -> (Duration, Duration) {
+    let v: Value = serde_json::from_str(open.get(1..).unwrap_or("")).unwrap_or(Value::Null);
+    let ms = |k: &str, d: u64| Duration::from_millis(v.get(k).and_then(Value::as_u64).unwrap_or(d));
+    (ms("pingInterval", 25_000), ms("pingTimeout", 20_000))
 }
 
 /// `http(s)://host[:port][/prefix]` -> `ws(s)://.../socket.io/?EIO=4&transport=websocket`.
@@ -107,35 +135,61 @@ impl SignalingClient {
         url: &str,
         client_id: &str,
     ) -> Result<(Self, mpsc::Receiver<SignalingEvent>), SignalingError> {
+        Self::connect_with(url, client_id, ConnectOptions::default()).await
+    }
+
+    pub async fn connect_with(
+        url: &str,
+        client_id: &str,
+        opts: ConnectOptions,
+    ) -> Result<(Self, mpsc::Receiver<SignalingEvent>), SignalingError> {
+        let ws_url = ws_url(url)?;
         // Like the web client, the id is not part of the handshake: it is sent
         // inside every `join-room`.
-        let (ws, _) = tokio_tungstenite::connect_async(ws_url(url)?).await?;
-        let (mut sink, mut stream) = ws.split();
+        let handshake = async {
+            let (ws, _) = tokio_tungstenite::connect_async(ws_url).await?;
+            let (mut sink, mut stream) = ws.split();
 
-        // engine.io OPEN packet, then ask for the default namespace.
-        let open = next_text(&mut stream).await?;
-        if !open.starts_with('0') {
-            return Err(SignalingError::Handshake(format!("expected open packet, got {open}")));
-        }
-        sink.send(Message::text("40")).await?;
-        loop {
-            let t = next_text(&mut stream).await?;
-            if t == "2" {
-                sink.send(Message::text("3")).await?;
-            } else if t.starts_with("40") {
-                break;
-            } else if t.starts_with("44") {
-                return Err(SignalingError::Handshake(format!("namespace refused: {t}")));
+            // engine.io OPEN packet, then ask for the default namespace.
+            let open = next_text(&mut stream).await?;
+            if !open.starts_with('0') {
+                return Err(SignalingError::Handshake(format!("expected open packet, got {open}")));
             }
-        }
+            let pings = parse_open(&open);
+            sink.send(Message::text("40")).await?;
+            loop {
+                let t = next_text(&mut stream).await?;
+                if t == "2" {
+                    sink.send(Message::text("3")).await?;
+                } else if t.starts_with("40") {
+                    break;
+                } else if t.starts_with("44") {
+                    return Err(SignalingError::Handshake(format!("namespace refused: {t}")));
+                }
+            }
+            Ok::<_, SignalingError>((sink, stream, pings))
+        };
+        let (mut sink, mut stream, pings) = tokio::time::timeout(opts.handshake_timeout, handshake)
+            .await
+            .map_err(|_| SignalingError::Timeout("handshake"))??;
+        // The server pings every `pingInterval` and drops us after `pingTimeout` without a pong; in the same
+        // spirit, hearing nothing at all for interval+timeout means the link is dead (a silent NAT/Wi-Fi drop
+        // produces no FIN/RST), exactly like socket.io-client's "ping timeout".
+        let (interval, timeout) = match opts.ping_override {
+            Some((i, t)) => (Duration::from_millis(i), Duration::from_millis(t)),
+            None => pings,
+        };
+        let silence_limit = interval + timeout;
 
         let (ev_tx, ev_rx) = mpsc::channel(256);
         let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel::<Cmd>();
         let _ = ev_tx.send(SignalingEvent::Connected).await;
 
         tokio::spawn(async move {
+            let mut deadline = tokio::time::Instant::now() + silence_limit;
             let reason = loop {
                 tokio::select! {
+                    _ = tokio::time::sleep_until(deadline) => break "ping timeout".to_string(),
                     cmd = cmd_rx.recv() => match cmd {
                         Some(Cmd::Emit(frame)) => {
                             if sink.send(Message::text(frame)).await.is_err() {
@@ -150,6 +204,7 @@ impl SignalingClient {
                     },
                     msg = stream.next() => match msg {
                         Some(Ok(Message::Text(t))) => {
+                            deadline = tokio::time::Instant::now() + silence_limit;
                             let t = t.to_string();
                             if t == "2" {
                                 if sink.send(Message::text("3")).await.is_err() {
@@ -172,7 +227,7 @@ impl SignalingClient {
             let _ = ev_tx.send(SignalingEvent::Disconnected(reason)).await;
         });
 
-        Ok((Self { client_id: client_id.to_string(), tx: cmd_tx }, ev_rx))
+        Ok((Self { client_id: client_id.to_string(), resume_token: Mutex::new(None), tx: cmd_tx }, ev_rx))
     }
 
     fn emit(&self, name: &str, payload: Option<Value>) {
@@ -187,6 +242,9 @@ impl SignalingClient {
     /// with the same `clientId` (older servers ignore the unknown field).
     pub fn join_room(&self, slug: &str, password: Option<&str>, username: Option<&str>) {
         let mut p = json!({ "slug": slug, "clientId": self.client_id, "resume": true });
+        if let Some(t) = self.resume_token.lock().unwrap().as_ref() {
+            p["resumeToken"] = json!(t);
+        }
         if let Some(pw) = password {
             p["password"] = json!(pw);
         }
@@ -194,6 +252,12 @@ impl SignalingClient {
             p["username"] = json!(u);
         }
         self.emit("join-room", Some(p));
+    }
+
+    /// Token from a previous `room-joined` (see `RoomJoined::resume_token`), sent with the next `join-room`
+    /// so the server lets this socket take over the peer it issued the token for.
+    pub fn set_resume_token(&self, token: Option<String>) {
+        *self.resume_token.lock().unwrap() = token;
     }
 
     pub fn start_sharing(&self) {

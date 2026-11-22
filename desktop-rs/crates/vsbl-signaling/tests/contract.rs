@@ -237,3 +237,30 @@ async fn load_or_create_client_id_is_stable() {
     let a = load_or_create_client_id(d.path()).unwrap();
     assert_eq!(a, load_or_create_client_id(d.path()).unwrap());
 }
+
+#[tokio::test]
+async fn resume_requires_the_issued_token() {
+    let url = url_or_skip!();
+    let (s, id) = (slug(), uid());
+    let (a, mut arx) = connect(&url, &id).await;
+    a.join_room(&s, None, Some("alice"));
+    let ra = joined(&mut arx).await;
+    let token = ra.resume_token.clone().expect("server issues a resume token to resume:true joins");
+
+    // Same clientId, no token (stolen device token): a brand-new peer, nobody kicked.
+    let (thief, mut trx) = connect(&url, &id).await;
+    thief.join_room(&s, None, None);
+    let rt = joined(&mut trx).await;
+    assert_ne!(rt.self_id, ra.self_id);
+
+    // Same clientId + the token: takes over and keeps the peer id.
+    let (b, mut brx) = connect(&url, &id).await;
+    b.set_resume_token(Some(token.clone()));
+    b.join_room(&s, None, None);
+    let rb = joined(&mut brx).await;
+    assert_eq!(rb.self_id, ra.self_id);
+    assert_eq!(rb.resume_token.as_deref(), Some(token.as_str()));
+    a.disconnect();
+    b.disconnect();
+    thief.disconnect();
+}

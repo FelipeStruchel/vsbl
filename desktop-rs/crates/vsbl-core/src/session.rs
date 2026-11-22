@@ -154,6 +154,7 @@ impl Session {
             })),
             states: HashMap::new(),
             join: None,
+            resume_token: None,
             want_conn: false,
             connecting: false,
             attempt: 0,
@@ -259,6 +260,8 @@ struct Actor {
     /// Last known connection state per peer with a connection.
     states: HashMap<String, ConnState>,
     join: Option<JoinParams>,
+    /// `resumeToken` of our peer from the last `room-joined`; sent on re-join so the server accepts the takeover.
+    resume_token: Option<String>,
     want_conn: bool,
     connecting: bool,
     attempt: usize,
@@ -405,6 +408,7 @@ impl Actor {
         match res {
             Ok((client, rx)) => {
                 self.attempt = 0;
+                client.set_resume_token(self.resume_token.clone());
                 if let Some(j) = &self.join {
                     client.join_room(&j.slug, j.password.as_deref(), j.username.as_deref());
                 }
@@ -463,6 +467,10 @@ impl Actor {
     }
 
     async fn on_room_joined(&mut self, r: RoomJoined) {
+        self.resume_token = r.resume_token.clone();
+        if let Some(sig) = self.sig() {
+            sig.set_resume_token(r.resume_token.clone());
+        }
         let new_identity;
         {
             let mut sn = self.snap.lock().unwrap();

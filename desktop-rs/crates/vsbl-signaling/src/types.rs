@@ -32,6 +32,10 @@ pub struct IceServer {
 #[serde(rename_all = "camelCase")]
 pub struct RoomJoined {
     pub self_id: String,
+    /// Secret the server issues to a `resume: true` join; send it back as `resumeToken` when re-joining
+    /// after a socket loss to take the peer over. Absent on older servers.
+    #[serde(default)]
+    pub resume_token: Option<String>,
     pub is_owner: bool,
     pub username: String,
     pub room_created: bool,
