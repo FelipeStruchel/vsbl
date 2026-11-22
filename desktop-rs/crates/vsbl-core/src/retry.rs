@@ -56,6 +56,12 @@ impl RetryScheduler {
         }));
     }
 
+    /// True while the peer is in a retry cycle (a timer pending, or fired and not yet recovered/stopped).
+    /// A `reconnect` callback that arrives after `recovered`/`stop` ran is stale and must be ignored.
+    pub fn is_tracked(&self, peer_id: &str) -> bool {
+        self.state.lock().unwrap().peers.contains_key(peer_id)
+    }
+
     /// Peer is connected again: cancel the timer and reset backoff.
     pub fn recovered(&self, peer_id: &str) {
         self.stop(peer_id);

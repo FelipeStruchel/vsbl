@@ -577,6 +577,7 @@ impl Actor {
                     h.close(&from);
                 }
                 self.states.remove(&from);
+                self.retry.stop(&from); // superseded by this offer: a pending retry would replace the new connection
                 self.offer(&from).await;
             }
             return;
@@ -594,7 +595,17 @@ impl Actor {
             Ok(()) => {
                 self.states.entry(peer.to_string()).or_insert(ConnState::New);
             }
-            Err(e) => self.emit(SessionEvent::Error { code: "offer-failed".into(), message: e.to_string() }),
+            Err(e) => {
+                // Drop the half-built connection and keep trying with backoff: without this the viewer would
+                // never be offered again (until it asks to renegotiate).
+                h.close(peer);
+                self.states.remove(peer);
+                self.emit(SessionEvent::Error { code: "offer-failed".into(), message: e.to_string() });
+                let known = self.snap.lock().unwrap().peers.iter().any(|p| p.id == peer);
+                if self.live() && known {
+                    self.retry.lost(peer);
+                }
+            }
         }
     }
 
@@ -642,7 +653,8 @@ impl Actor {
 
     async fn on_retry(&mut self, peer: &str) {
         let known = self.snap.lock().unwrap().peers.iter().any(|p| p.id == peer);
-        if !(self.live() && known) {
+        // A `Retry` already queued when the peer recovered / was re-offered / left is stale.
+        if !(self.live() && known && self.retry.is_tracked(peer)) {
             return;
         }
         if let Some(h) = self.hub.as_mut() {

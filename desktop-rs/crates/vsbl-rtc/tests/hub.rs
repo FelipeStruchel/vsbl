@@ -94,6 +94,24 @@ async fn close_clears_buffer_and_state() {
 }
 
 #[tokio::test]
+async fn stray_candidates_and_answers_after_close_do_not_recreate_a_connection() {
+    let (mut hub, engine, _sent) = hub();
+    hub.offer("p1").await.unwrap();
+    hub.close("p1");
+    hub.accept("p1", json!({"candidate": "late"})).await.unwrap();
+    hub.accept("p1", json!({"sdp": {"type": "answer", "sdp": "late-answer"}})).await.unwrap();
+    assert!(!hub.has("p1"), "no connection resurrected");
+    assert_eq!(engine.shared.video.lock().unwrap().len(), 1, "no second native connection was created");
+    // a later offer for the same peer starts fresh and is not polluted by the stray candidate
+    hub.offer("p1").await.unwrap();
+    hub.accept("p1", json!({"sdp": {"type": "answer", "sdp": "A"}})).await.unwrap();
+    assert!(!engine.log().iter().any(|l| l.contains("late")));
+    // an answer for a peer we never offered to is ignored too
+    hub.accept("ghost", json!({"sdp": {"type": "answer", "sdp": "X"}})).await.unwrap();
+    assert!(!hub.has("ghost"));
+}
+
+#[tokio::test]
 async fn push_video_reaches_open_connections_only() {
     let (mut hub, engine, _sent) = hub();
     hub.offer("a").await.unwrap();

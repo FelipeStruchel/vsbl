@@ -389,3 +389,28 @@ async fn source_resolution_reaches_the_engine() {
     wait_until("resolution applied", || rig.engine.shared.resolutions.lock().unwrap().as_slice() == [(2560, 1440)]).await;
     rig.session.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_failed_offer_is_retried_with_backoff() {
+    let _url = url_or_skip!();
+    let (rig, _vs) = go_live_with_viewers(1).await;
+    rig.engine.shared.fail_offers.store(1, Ordering::SeqCst); // the retry's offer fails once
+    rig.engine.emit(0, PeerEvent::State(ConnState::Disconnected));
+    // retry #1 (1 s) fails, retry #2 (2 s later) succeeds: offers = original + this one
+    wait_until("offer eventually succeeds", || offers(&rig.engine) == 2).await;
+    rig.session.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_retry_made_stale_by_a_renegotiation_does_not_replace_the_new_connection() {
+    let _url = url_or_skip!();
+    let (rig, vs) = go_live_with_viewers(1).await;
+    rig.engine.emit(0, PeerEvent::State(ConnState::Failed)); // retry armed (1 s)
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let host_id = rig.session.self_id().unwrap();
+    vs[0].client.signal(&host_id, serde_json::json!({ "renegotiate": true }));
+    wait_until("renegotiation offer", || offers(&rig.engine) == 2).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await; // past the old retry deadline
+    assert_eq!(offers(&rig.engine), 2, "log: {:?}", rig.engine.log());
+    rig.session.shutdown().await;
+}

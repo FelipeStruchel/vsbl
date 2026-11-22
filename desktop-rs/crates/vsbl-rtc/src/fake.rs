@@ -21,6 +21,8 @@ pub struct FakeShared {
     pub shared_source: std::sync::atomic::AtomicBool,
     pub engine_video: Mutex<Vec<u8>>,
     pub resolutions: Mutex<Vec<(u32, u32)>>,
+    /// Number of upcoming `create_offer` calls that fail.
+    pub fail_offers: std::sync::atomic::AtomicU32,
 }
 
 #[derive(Clone, Default)]
@@ -55,6 +57,13 @@ impl FakeConn {
 #[async_trait]
 impl PeerConnection for FakeConn {
     async fn create_offer(&mut self) -> Result<String, RtcError> {
+        use std::sync::atomic::Ordering;
+        let left = self.shared.fail_offers.load(Ordering::SeqCst);
+        if left > 0 {
+            self.shared.fail_offers.store(left - 1, Ordering::SeqCst);
+            self.note("create_offer_failed".into());
+            return Err(RtcError::new("fake create_offer failure"));
+        }
         self.note("create_offer".into());
         Ok(format!("v=0 fake-offer-{}", self.idx))
     }

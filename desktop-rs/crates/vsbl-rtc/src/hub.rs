@@ -3,13 +3,16 @@
 //! remote description is set, `close` / `close_all` / `has`, fan-out of encoded media.
 use crate::engine::{ConnectionMetrics, PeerConnection, PeerEngine, PeerEvent, RtcError, SdpKind};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 use vsbl_capture::encoder::EncodedUnit;
 use vsbl_signaling::IceServer;
+
+/// Bound on remembered closed peer ids.
+const MAX_TOMBSTONES: usize = 256;
 
 pub type SignalSender = Arc<dyn Fn(&str, Value) + Send + Sync>;
 
@@ -29,6 +32,9 @@ pub struct PeerHub {
     ice: Vec<IceServer>,
     send: SignalSender,
     peers: HashMap<String, Peer>,
+    /// Peers whose connection we closed (bounded): late candidates/answers addressed to them are dropped
+    /// instead of re-creating a connection (a leaked native PeerConnection that also makes `has()` lie).
+    closed: HashSet<String>,
     events_tx: UnboundedSender<(String, PeerEvent)>,
     events_rx: Option<UnboundedReceiver<(String, PeerEvent)>>,
 }
@@ -36,7 +42,7 @@ pub struct PeerHub {
 impl PeerHub {
     pub fn new(engine: Arc<dyn PeerEngine>, ice: Vec<IceServer>, send: SignalSender) -> Self {
         let (events_tx, events_rx) = mpsc::unbounded_channel();
-        PeerHub { engine, ice, send, peers: HashMap::new(), events_tx, events_rx: Some(events_rx) }
+        PeerHub { engine, ice, send, peers: HashMap::new(), closed: HashSet::new(), events_tx, events_rx: Some(events_rx) }
     }
 
     /// Replaces the ICE servers used by connections created from now on (e.g. fresh TURN credentials after
@@ -60,6 +66,7 @@ impl PeerHub {
 
     /// Needs a running tokio runtime (spawns the per-peer event forwarder).
     fn ensure(&mut self, peer_id: &str) -> &mut Peer {
+        self.closed.remove(peer_id);
         if !self.peers.contains_key(peer_id) {
             let (tx, mut rx) = mpsc::unbounded_channel::<PeerEvent>();
             let conn = self.engine.new_connection(&self.ice, tx);
@@ -100,6 +107,9 @@ impl PeerHub {
                 other => return Err(RtcError::new(format!("unsupported sdp type {other:?}"))),
             };
             let text = sdp.get("sdp").and_then(Value::as_str).unwrap_or_default().to_owned();
+            if kind == SdpKind::Answer && !self.peers.contains_key(peer_id) {
+                return Ok(()); // answer to an offer of a connection that is gone
+            }
             let peer = self.ensure(peer_id);
             peer.conn.set_remote_description(kind, &text).await?;
             peer.remote_set = true;
@@ -113,6 +123,9 @@ impl PeerHub {
                 (self.send)(peer_id, json!({ "sdp": { "type": "answer", "sdp": answer } }));
             }
         } else if let Some(c) = data.get("candidate").filter(|v| !v.is_null()) {
+            if self.closed.contains(peer_id) && !self.peers.contains_key(peer_id) {
+                return Ok(()); // stray candidate for a connection we closed
+            }
             let peer = self.ensure(peer_id);
             if !peer.remote_set {
                 peer.pending.push(c.clone());
@@ -130,6 +143,10 @@ impl PeerHub {
             p.alive.store(false, Ordering::SeqCst);
             p.conn.close();
             p.forwarder.abort();
+            if self.closed.len() >= MAX_TOMBSTONES {
+                self.closed.clear();
+            }
+            self.closed.insert(peer_id.to_owned());
         }
     }
 
