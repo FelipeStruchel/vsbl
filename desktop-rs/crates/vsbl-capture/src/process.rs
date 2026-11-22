@@ -80,8 +80,11 @@ pub fn process_exists(pid: u32) -> bool {
         return false;
     }
     unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return false;
+        let h = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            Ok(h) => h,
+            // An elevated / protected process (e.g. an admin Discord) refuses the handle but is very much
+            // alive: reporting it dead would abort exclude-mode audio with a false DeadPid.
+            Err(e) => return e.code() == windows::core::HRESULT::from_win32(5), // ERROR_ACCESS_DENIED
         };
         let mut code = 0u32;
         let ok = GetExitCodeProcess(h, &mut code).is_ok();
@@ -132,6 +135,8 @@ mod tests {
     fn process_exists_windows() {
         assert!(process_exists(std::process::id()));
         assert!(!process_exists(u32::MAX - 3));
+        // "System" (pid 4) refuses OpenProcess to a normal user (access denied) but is alive.
+        assert!(process_exists(4));
         assert!(enumerate_processes().iter().any(|x| x.pid == std::process::id()));
     }
 }
