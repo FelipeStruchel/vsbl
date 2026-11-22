@@ -242,7 +242,7 @@ async fn failed_peer_is_retried_and_recovery_stops_retrying() {
 }
 
 #[tokio::test]
-async fn socket_drop_keeps_connections_and_session_is_owner_again_after_reconnect() {
+async fn socket_drop_keeps_connections_while_down_then_resets_and_reoffers_under_the_new_id() {
     let _url = url_or_skip!();
     let (mut rig, vs) = go_live_with_viewers(2).await;
     rig.engine.emit(0, PeerEvent::State(ConnState::Connected));
@@ -263,11 +263,11 @@ async fn socket_drop_keeps_connections_and_session_is_owner_again_after_reconnec
     assert!(rig.session.is_signaling_connected());
     assert!(rig.session.is_live());
     assert_eq!(rig.session.peers().len(), 2);
-    // Still no connection closed, no extra offer: the live ones were kept.
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(rig.engine.shared.closed.lock().unwrap().iter().all(|c| !c), "log: {:?}", rig.engine.log());
-    assert_eq!(rig.engine.shared.video.lock().unwrap().len(), 2);
-    assert_eq!(offers(&rig.engine), 2);
+    // New peer id => the viewers (web) dropped their side on peer-left: both old connections are reset and
+    // re-offered immediately (2 offers + 2 re-offers), not left to ICE failure.
+    wait_until("both viewers re-offered", || offers(&rig.engine) == 4).await;
+    assert!(rig.engine.shared.closed.lock().unwrap()[..2].iter().all(|c| *c), "log: {:?}", rig.engine.log());
+    assert_eq!(rig.engine.shared.video.lock().unwrap().len(), 4);
     // Sharing was re-announced to the room: viewers see peer-sharing from the new host id.
     let mut v = vs.into_iter().next().unwrap();
     let new_id = rig.session.self_id().unwrap();
@@ -286,7 +286,7 @@ async fn socket_drop_keeps_connections_and_session_is_owner_again_after_reconnec
 }
 
 #[tokio::test]
-async fn socket_drop_reoffers_only_to_dead_connections() {
+async fn socket_drop_with_a_dead_connection_does_not_double_offer() {
     let _url = url_or_skip!();
     let (mut rig, _vs) = go_live_with_viewers(2).await;
     rig.engine.emit(0, PeerEvent::State(ConnState::Connected));
@@ -297,12 +297,11 @@ async fn socket_drop_reoffers_only_to_dead_connections() {
     next_event(&mut rig.events, "Reconnecting", |e| matches!(e, SessionEvent::Signaling(SignalingStatus::Reconnecting(_)))).await;
     rig.engine.emit(1, PeerEvent::State(ConnState::Failed));
     next_event(&mut rig.events, "re-Joined", |e| matches!(e, SessionEvent::Joined { .. })).await;
-    // Whatever the interleaving, nothing but the dead connection is closed; it gets (re)offered.
-    wait_until("dead connection re-offered", || offers(&rig.engine) == 3).await;
-    assert!(!rig.engine.shared.closed.lock().unwrap()[0], "the live connection is kept");
-    // Its pending retry was superseded by the re-offer on reconnect: no 4th offer after the backoff.
+    // Whatever the interleaving, both viewers get exactly one re-offer on reconnect (new id => all reset).
+    wait_until("both re-offered", || offers(&rig.engine) == 4).await;
+    // The dead connection's pending retry was superseded by the re-offer: no 5th offer after the retry delay.
     tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(offers(&rig.engine), 3);
+    assert_eq!(offers(&rig.engine), 4);
     rig.session.shutdown().await;
 }
 

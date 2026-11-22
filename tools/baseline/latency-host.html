@@ -37,3 +37,12 @@ function frame() {
 }
 requestAnimationFrame(frame);
 </script>
+<script>
+// Optional low-volume test tone (?tone=1): gives the system-audio loopback real content for the
+// headless e2e (tools/baseline/e2e-headless.mjs). Needs --autoplay-policy=no-user-gesture-required.
+if (new URLSearchParams(location.search).get('tone')) {
+  const ac = window.__ac = new AudioContext(); const g = ac.createGain(); g.gain.value = 0.03;
+  const o = ac.createOscillator(); o.frequency.value = 440; o.connect(g).connect(ac.destination); o.start();
+  addEventListener('click', () => ac.resume());
+}
+</script>

@@ -9,10 +9,11 @@
 //!   (1/2/4/8/15 s) re-offers while we are live; `Connected` -> recovered. A viewer's
 //!   `{renegotiate:true}` signal resets the connection and re-offers.
 //! * `switch_source` swaps the capture/encoder underneath; no peer connection is touched.
-//! * Signaling loss does NOT close peer connections (media is peer to peer). The actor reconnects with
-//!   backoff using the same client id, re-joins, re-announces sharing and re-offers only to peers whose
-//!   connection is gone or dead; connections that are still alive are kept. The server restores ownership
-//!   by client id. NB the server gives every socket a new peer id, so after a reconnect `self_id` changes.
+//! * Signaling loss does NOT close peer connections while the socket is down (media is peer to peer). The
+//!   actor reconnects with a short backoff using the same client id, re-joins and re-announces sharing. The
+//!   server restores ownership by client id but gives every socket a NEW peer id and tells the room the old
+//!   one left; the web viewer closes its side on that, so after such a reconnect every viewer connection is
+//!   reset and re-offered at once (Task 15 measurement). With an unchanged id, live connections are kept.
 //! * Engine `KeyframeRequested` -> encoder keyframe; `BitrateTarget` -> `BitrateSmoother` -> encoder.
 //! * Unlike the web client, `PeerStoppedSharing` does not close the connection: here connections carry OUR
 //!   media to viewers, and a viewer that also presents must not lose our stream when it stops its own.
@@ -34,7 +35,9 @@ use crate::quality::{default_bitrate_bps, find_quality_preset};
 use crate::retry::RetryScheduler;
 
 /// Reconnect backoff for the signaling socket, ms (last repeats).
-const RECONNECT_DELAYS_MS: [u64; 5] = [500, 1000, 2000, 4000, 8000];
+/// Short on purpose (Task 15): the viewers drop their side the moment the server announces our old peer id
+/// left, so every second until we are back on signaling is a second of frozen video.
+const RECONNECT_DELAYS_MS: [u64; 3] = [250, 500, 1000];
 const METRICS_EVERY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -460,8 +463,10 @@ impl Actor {
     }
 
     async fn on_room_joined(&mut self, r: RoomJoined) {
+        let new_identity;
         {
             let mut sn = self.snap.lock().unwrap();
+            new_identity = sn.self_id.as_ref().is_some_and(|old| old != &r.self_id);
             sn.self_id = Some(r.self_id.clone());
             sn.is_owner = r.is_owner;
             sn.username = r.username.clone();
@@ -508,10 +513,15 @@ impl Actor {
             if let Some(s) = self.sig() {
                 s.start_sharing();
             }
-            // Re-offer only where there is no connection or it is dead; a live one (even one that is
-            // still negotiating) is kept: signaling loss must not interrupt media.
+            // Signaling loss itself does not close anything (peer connections only need the socket to
+            // negotiate). But the server gives every socket a NEW peer id and tells the room the old one left,
+            // and the web viewer closes its side on that `peer-left` (measured, Task 15): so after a
+            // reconnect under a new id every old connection is dead on the viewer's end and would only be
+            // noticed through ICE failure seconds later. Reset and re-offer right away instead. If the id is
+            // unchanged (nothing told the viewers we left) live connections are kept.
             for p in &r.peers {
-                let alive = self.hub.as_ref().is_some_and(|h| h.has(&p.id))
+                let alive = !new_identity
+                    && self.hub.as_ref().is_some_and(|h| h.has(&p.id))
                     && matches!(
                         self.states.get(&p.id),
                         None | Some(ConnState::New) | Some(ConnState::Connecting) | Some(ConnState::Connected)

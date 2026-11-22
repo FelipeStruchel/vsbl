@@ -5,10 +5,18 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Real WebRTC engine for the `vsbl-headless` binary (Windows only; see vsbl-rtc).
+libwebrtc = ["vsbl-rtc/libwebrtc"]
+
+[[bin]]
+name = "vsbl-headless"
+required-features = ["libwebrtc"]
+
 [dependencies]
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "sync", "macros"] }
 vsbl-capture = { path = "../vsbl-capture" }
 vsbl-rtc = { path = "../vsbl-rtc" }
 vsbl-signaling = { path = "../vsbl-signaling" }

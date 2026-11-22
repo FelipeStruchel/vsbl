@@ -4,6 +4,7 @@
 use crate::engine::{ConnectionMetrics, PeerConnection, PeerEngine, PeerEvent, RtcError, SdpKind};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
@@ -18,6 +19,9 @@ struct Peer {
     /// Candidates that arrived before the remote description.
     pending: Vec<Value>,
     forwarder: JoinHandle<()>,
+    /// Cleared before the connection is closed so events it raises while closing (`Closed`, from another
+    /// thread, racing `forwarder.abort()`) never reach the consumer as if they were the next connection's.
+    alive: Arc<AtomicBool>,
 }
 
 pub struct PeerHub {
@@ -60,8 +64,13 @@ impl PeerHub {
             let (tx, mut rx) = mpsc::unbounded_channel::<PeerEvent>();
             let conn = self.engine.new_connection(&self.ice, tx);
             let (send, events, id) = (self.send.clone(), self.events_tx.clone(), peer_id.to_owned());
+            let alive = Arc::new(AtomicBool::new(true));
+            let alive_f = alive.clone();
             let forwarder = tokio::spawn(async move {
                 while let Some(ev) = rx.recv().await {
+                    if !alive_f.load(Ordering::SeqCst) {
+                        continue;
+                    }
                     match ev {
                         PeerEvent::LocalCandidate(c) => send(&id, c),
                         other => {
@@ -70,7 +79,7 @@ impl PeerHub {
                     }
                 }
             });
-            self.peers.insert(peer_id.to_owned(), Peer { conn, remote_set: false, pending: vec![], forwarder });
+            self.peers.insert(peer_id.to_owned(), Peer { conn, remote_set: false, pending: vec![], forwarder, alive });
         }
         self.peers.get_mut(peer_id).expect("just inserted")
     }
@@ -118,6 +127,7 @@ impl PeerHub {
 
     pub fn close(&mut self, peer_id: &str) {
         if let Some(mut p) = self.peers.remove(peer_id) {
+            p.alive.store(false, Ordering::SeqCst);
             p.conn.close();
             p.forwarder.abort();
         }

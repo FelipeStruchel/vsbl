@@ -1,0 +1,121 @@
+{
+  "engine": "webrtcrs",
+  "mode": "send",
+  "requested": "1080p60",
+  "seconds": 45,
+  "viewer": {
+    "resolution": "1920x1080",
+    "stripY": 120,
+    "stripYRange": [
+      72,
+      168
+    ],
+    "presentedFps": 59.7,
+    "framesSampled": 2688,
+    "undecodableSamples": 0,
+    "droppedByBrowser": 0
+  },
+  "latencyHistogramMs": {
+    "23": 3,
+    "24": 256,
+    "25": 64,
+    "26": 3,
+    "29": 2,
+    "30": 579,
+    "31": 315,
+    "32": 1,
+    "35": 1,
+    "36": 559,
+    "37": 315,
+    "38": 5,
+    "41": 1,
+    "42": 323,
+    "43": 255,
+    "44": 1,
+    "48": 3,
+    "49": 2
+  },
+  "latencyMs": {
+    "p50": 36,
+    "p95": 43,
+    "p99": 43,
+    "max": 49,
+    "samples": 2688
+  },
+  "timeToFirstFrameMs": 2328,
+  "experiment": {
+    "viewerHint": null,
+    "spikeArgs": [],
+    "env": null
+  },
+  "statsDelta": {
+    "framesDecoded": 2701,
+    "jitterBufferDelayMs": 0.1185290633098852,
+    "jitterBufferTargetDelayMs": 11.13782932247316,
+    "jitterBufferMinimumDelayMs": 11.13782932247316,
+    "decodeMs": 0.30951499444650127,
+    "processingDelayMs": 0.45471010736764156,
+    "assemblyMs": 0.002204368752313958,
+    "interFrameDelayMs": 16.66641984450204,
+    "keyFramesDecoded": 2,
+    "pli": 0,
+    "nack": 0,
+    "packetsLost": 0,
+    "framesDropped": 0
+  },
+  "budget": null,
+  "webrtcStats": {
+    "pair": {
+      "local": "host",
+      "remote": "host",
+      "protocol": "udp",
+      "rttMs": 0
+    },
+    "audio": {
+      "codec": "audio/opus",
+      "packetsReceived": 3132,
+      "packetsLost": 0,
+      "totalAudioEnergy": 0,
+      "jitter": 0
+    },
+    "video": {
+      "codec": "video/H264",
+      "fmtp": "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
+      "framesDecoded": 3756,
+      "framesDropped": 0,
+      "framesPerSecond": 60,
+      "keyFramesDecoded": 3,
+      "packetsReceived": 4907,
+      "packetsLost": 0,
+      "nackCount": 0,
+      "pliCount": 0,
+      "firCount": 0,
+      "freezeCount": 0,
+      "frameWidth": 1920,
+      "frameHeight": 1080,
+      "jitterBufferDelayMs": 0.12961208732694354,
+      "totalDecodeTimeMs": 0.4426288604898828
+    },
+    "remoteVideoM": "m=video 64962 UDP/TLS/RTP/SAVPF 103 107 109 115 117 39",
+    "remoteVideoRtpmaps": 6
+  },
+  "spike": {
+    "avgKbpsOut": -1,
+    "avgFramesPerSec": 60,
+    "avgAudioPktsPerSec": null,
+    "avgCpuPctOfOneCore": null,
+    "writeLatencyMs": {
+      "p50": null,
+      "p95": null,
+      "p99max": 0
+    },
+    "lastGccEstimateKbps": null,
+    "lastEncoderTargetKbps": 11028,
+    "pliTotal": -1,
+    "keyframesWritten": -1,
+    "rrLostMaxOf256": null,
+    "writeErrors": 0,
+    "bitrateChanges": 2,
+    "negotiated": []
+  }
+}
