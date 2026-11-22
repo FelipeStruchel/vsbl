@@ -7,3 +7,9 @@ version = "0.1.0"
 edition = "2021"
 license = "UNLICENSED"
 publish = false
+
+# Vendored webrtc-sys 0.3.55 with a one-line patch (send-side playout-delay 0/0 field trial); the spike
+# (spikes/rtc-libwebrtc, its own workspace) patches the same directory: ONE copy. Only used when the
+# `libwebrtc` feature of vsbl-rtc pulls webrtc-sys in.
+[patch.crates-io]
+webrtc-sys = { path = "vendor/webrtc-sys" }
