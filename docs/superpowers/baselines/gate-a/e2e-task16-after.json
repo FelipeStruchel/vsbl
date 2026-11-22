@@ -1,0 +1,184 @@
+{
+  "slug": "mzjtmuuyeuig",
+  "fps": 30,
+  "checks": {
+    "A.video": "PASS",
+    "A.audioBytesIncrease": "PASS",
+    "A.audioContent": "PASS",
+    "B.video": "PASS",
+    "B.audioBytesIncrease": "PASS",
+    "B.audioContent": "PASS",
+    "switch.to-720p-window": "PASS",
+    "switch.back-to-1080p-window": "PASS",
+    "outage.A.recovered": "PASS",
+    "outage.A.mediaNotCut(<=2s)": "PASS",
+    "outage.B.recovered": "PASS",
+    "outage.B.mediaNotCut(<=2s)": "PASS"
+  },
+  "hostTone": "running",
+  "firstFrame": {
+    "A": {
+      "loadMs": 2260,
+      "joinToFrameMs": 198
+    },
+    "B": {
+      "loadMs": 1232,
+      "joinToFrameMs": 174
+    }
+  },
+  "steady": {
+    "A": {
+      "videoFramesDecoded": 240,
+      "audioBytes": 27977,
+      "audioPackets": 400,
+      "audioEnergyDelta": 0,
+      "audioRmsMax": 0.005253287945991001,
+      "size": "1920x1080"
+    },
+    "B": {
+      "videoFramesDecoded": 240,
+      "audioBytes": 28069,
+      "audioPackets": 400,
+      "audioEnergyDelta": 0,
+      "audioRmsMax": 0.005440078214547913,
+      "size": "1920x1080"
+    }
+  },
+  "switch": [
+    {
+      "label": "to-720p-window",
+      "reply": "SWITCH-OK 1294x728 (window 'vsbl-alt-window') t=15509ms",
+      "A": {
+        "sizeAfter": "1280x720",
+        "resized": true,
+        "gap": {
+          "gapMs": 503,
+          "from": 1795317988963,
+          "to": 1795317989466
+        },
+        "pcCount": 1,
+        "pcStates": [
+          "connected"
+        ],
+        "framesLast2s": 59
+      },
+      "B": {
+        "sizeAfter": "1280x720",
+        "resized": true,
+        "gap": {
+          "gapMs": 503,
+          "from": 1795317988963,
+          "to": 1795317989466
+        },
+        "pcCount": 1,
+        "pcStates": [
+          "connected"
+        ],
+        "framesLast2s": 60
+      }
+    },
+    {
+      "label": "back-to-1080p-window",
+      "reply": "SWITCH-OK 1294x728 (window 'vsbl-alt-window') t=15509ms",
+      "A": {
+        "sizeAfter": "1920x1080",
+        "resized": true,
+        "gap": {
+          "gapMs": 769,
+          "from": 1795317995315,
+          "to": 1795317996084
+        },
+        "pcCount": 1,
+        "pcStates": [
+          "connected"
+        ],
+        "framesLast2s": 59
+      },
+      "B": {
+        "sizeAfter": "1920x1080",
+        "resized": true,
+        "gap": {
+          "gapMs": 764,
+          "from": 1795317995315,
+          "to": 1795317996079
+        },
+        "pcCount": 1,
+        "pcStates": [
+          "connected"
+        ],
+        "framesLast2s": 59
+      }
+    }
+  ],
+  "outage": {
+    "outageMs": 5000,
+    "startedAtMs": 0,
+    "restoredAtMs": 5003,
+    "A": {
+      "maxVideoGapMs": 43,
+      "gapStartedAfterOutageStartMs": 4456,
+      "resumedAfterOutageStartMs": 4499,
+      "resumedAfterSocketBackMs": -504,
+      "pcCreatedDuring": 0,
+      "pcStateSequence": [
+        "connected"
+      ],
+      "audioBytesGrewAfter": true,
+      "uiNow": "framboesa-controle 👤 3 vsbl-headless 🔇 ⛶ Compartilhar",
+      "framesInLast3s": 89
+    },
+    "B": {
+      "maxVideoGapMs": 43,
+      "gapStartedAfterOutageStartMs": 2456,
+      "resumedAfterOutageStartMs": 2499,
+      "resumedAfterSocketBackMs": -2504,
+      "pcCreatedDuring": 0,
+      "pcStateSequence": [
+        "connected"
+      ],
+      "audioBytesGrewAfter": true,
+      "uiNow": "framboesa-controle 👤 3 vsbl-headless 🔇 ⛶ Compartilhar",
+      "framesInLast3s": 88
+    },
+    "hostLog": [
+      "+1ms SIGNALING reconnecting (transport error) t=27463ms",
+      "+252ms SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=27714ms",
+      "+763ms SIGNALING reconnecting (websocket: IO error: Uma conexão estabelecida foi anulada pelo software no computador host. (os error 10053)) t=28225ms",
+      "+1765ms SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=29227ms",
+      "+2767ms SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=30229ms",
+      "+3769ms SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=31231ms",
+      "+4771ms SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=32232ms",
+      "+5778ms SIGNALING connected t=33240ms",
+      "+5779ms room-joined: self=QCbAw_P8n4Vp_cXDAAAC owner=true t=33240ms",
+      "+5779ms PEERS n=2 t=33240ms"
+    ]
+  },
+  "hostLogTail": [
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=31231ms",
+    "33,30,-1,-1,-1,6396,0,1,30",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)",
+    "SIGNALING reconnecting (websocket: IO error: Foi forçado o cancelamento de uma conexão existente pelo host remoto. (os error 10054)) t=32232ms",
+    "34,30,-1,-1,-1,6396,0,1,30",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)",
+    "SIGNALING connected t=33240ms",
+    "room-joined: self=QCbAw_P8n4Vp_cXDAAAC owner=true t=33240ms",
+    "PEERS n=2 t=33240ms",
+    "35,30,-1,-1,-1,6396,0,1,30",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)",
+    "36,30,-1,-1,-1,6396,0,1,30",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)",
+    "37,30,-1,-1,-1,6396,0,1,30",
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "38,30,-1,-1,-1,6396,0,1,30",
+    "METRICS peer=v2Qe9yWiPSPhp5MkAAAG rtt_ms=1 fps=30 limitation=Some(None)",
+    "METRICS peer=_-EKTqsK4QHGpoN7AAAE rtt_ms=1 fps=30 limitation=Some(None)"
+  ],
+  "hostExit": null
+}

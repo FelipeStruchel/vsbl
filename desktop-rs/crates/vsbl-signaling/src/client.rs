@@ -181,8 +181,12 @@ impl SignalingClient {
 
     /// `password`/`username` are omitted entirely when `None` (the server keeps
     /// the saved value on an absent username).
+    ///
+    /// Always sends `resume: true`: this client keeps its peer connections across a socket loss, so it
+    /// asks the server to hold its peer in the room for a grace period and keep its id when it re-joins
+    /// with the same `clientId` (older servers ignore the unknown field).
     pub fn join_room(&self, slug: &str, password: Option<&str>, username: Option<&str>) {
-        let mut p = json!({ "slug": slug, "clientId": self.client_id });
+        let mut p = json!({ "slug": slug, "clientId": self.client_id, "resume": true });
         if let Some(pw) = password {
             p["password"] = json!(pw);
         }
