@@ -1,6 +1,6 @@
 # Design: App nativo (Spec B) — UI, viewing, paridade, empacotamento, migração
 
-Status: **rascunho para aprovação do usuário** (2026-11-22). Continua o
+Status: **aprovado pelo usuário** (2026-11-22). Continua o
 `2026-11-19-native-rust-desktop-design.md` (spec-mãe) e consome o motor da Spec A
 (concluída: capture DLL, WebRTC via libwebrtc, sinalização, sessão headless; Gate A passou em
 rede limpa, ver `docs/superpowers/baselines/gate-a.md` e `2026-11-19-transport-decision.md`).
@@ -168,8 +168,10 @@ Resolvidas com base no código atual ou como proposta minha; o usuário pode cor
   (o áudio dos streams que você assiste não volta para os seus espectadores).
 - **Reversão:** manter na VPS o instalador da 0.1.4 para reinstalação manual; sem convivência
   lado a lado (mesmo appId/pasta).
-- **Link recebido durante o share / link pendente:** o popup avisa "isto vai encerrar o seu
-  compartilhamento atual"; ao aceitar, o app para o share, sai da sala atual e entra na nova.
+- **Link recebido durante o share (decidido pelo usuário):** se o link é para a sala em que o
+  app já está, **não faz nada**. Se é para outra sala, o popup pergunta "Parar de compartilhar
+  e entrar na sala X?": **Sim** → para o share, sai da sala atual e entra na nova; **Não** →
+  descarta o link e continua como está. Fora de um share, o popup normal "Entrar na sala X?".
   Vários links na fila: vale o último.
 
 ## 10. Critérios de aceite (resumo)
