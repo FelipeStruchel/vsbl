@@ -6,7 +6,13 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-tokio = { version = "1", features = ["rt", "time", "sync"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "time", "sync", "macros"] }
+vsbl-capture = { path = "../vsbl-capture" }
+vsbl-rtc = { path = "../vsbl-rtc" }
+vsbl-signaling = { path = "../vsbl-signaling" }
 
 [dev-dependencies]
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["rt", "time", "macros", "test-util"] }

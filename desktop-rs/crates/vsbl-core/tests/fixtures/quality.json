@@ -1,0 +1,54 @@
+{
+  "presets": [
+    {
+      "id": "360p",
+      "label": "360p",
+      "width": 640,
+      "height": 360,
+      "warning": null
+    },
+    {
+      "id": "480p",
+      "label": "480p",
+      "width": 854,
+      "height": 480,
+      "warning": null
+    },
+    {
+      "id": "720p",
+      "label": "HD (720p)",
+      "width": 1280,
+      "height": 720,
+      "warning": null
+    },
+    {
+      "id": "1080p",
+      "label": "Full HD (1080p)",
+      "width": 1920,
+      "height": 1080,
+      "warning": null
+    },
+    {
+      "id": "1440p",
+      "label": "Quad HD (1440p)",
+      "width": 2560,
+      "height": 1440,
+      "warning": null
+    },
+    {
+      "id": "2160p",
+      "label": "4K (2160p)",
+      "width": 3840,
+      "height": 2160,
+      "warning": "Muito pesado para a maioria das conexões/CPUs -- use com cautela."
+    }
+  ],
+  "default_quality_id": "1080p",
+  "fps_options": [
+    15,
+    30,
+    45,
+    60
+  ],
+  "default_fps": 30
+}

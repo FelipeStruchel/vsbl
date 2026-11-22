@@ -35,6 +35,17 @@ impl PeerHub {
         PeerHub { engine, ice, send, peers: HashMap::new(), events_tx, events_rx: Some(events_rx) }
     }
 
+    /// Replaces the ICE servers used by connections created from now on (e.g. fresh TURN credentials after
+    /// a signaling reconnect); existing connections keep theirs.
+    pub fn set_ice_servers(&mut self, ice: Vec<IceServer>) {
+        self.ice = ice;
+    }
+
+    /// Ids of the peers that currently have a connection.
+    pub fn peer_ids(&self) -> Vec<String> {
+        self.peers.keys().cloned().collect()
+    }
+
     /// Everything the engine raises except local ICE candidates (those go straight to `send`):
     /// connection state, tracks, keyframe requests and congestion-control targets, tagged with the peer
     /// id. Source-level events (keyframe / bitrate) of a shared-source engine carry an arbitrary peer id.
