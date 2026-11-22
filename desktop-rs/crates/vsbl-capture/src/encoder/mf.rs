@@ -29,6 +29,8 @@ use windows::Win32::System::Com::{CoIncrementMTAUsage, CoTaskMemFree};
 const RING: usize = 4;
 const NEED_INPUT_TIMEOUT: Duration = Duration::from_secs(2);
 const OUTPUT_TIMEOUT: Duration = Duration::from_millis(500);
+/// Wait for an output right after a frame was skipped (about one frame period at 30 fps).
+const SKIP_OUTPUT_TIMEOUT: Duration = Duration::from_millis(40);
 
 fn err(ctx: &str, e: windows::core::Error) -> CaptureError {
     CaptureError::Video(format!("{ctx}: {e}"))
@@ -176,9 +178,8 @@ struct Inner {
     out_sample: Option<IMFSample>, // used only when the MFT does not allocate its own output
     seq_header: Vec<u8>,
     need_input: u32,
-    inflight: u32,
+    tracker: OutputTracker,
     pending: VecDeque<EncodedUnit>,
-    pts_q: VecDeque<u64>,
     name: String,
     frame_dur_100ns: i64,
 }
@@ -400,9 +401,8 @@ impl Inner {
             out_sample,
             seq_header,
             need_input: 0,
-            inflight: 0,
+            tracker: OutputTracker::default(),
             pending: VecDeque::new(),
-            pts_q: VecDeque::new(),
             name,
             frame_dur_100ns: 10_000_000 / cfg.fps.max(1) as i64,
         })
@@ -437,7 +437,7 @@ impl Inner {
             return Ok(None);
         }
         let t100 = unsafe { sample.GetSampleTime() }.unwrap_or(0);
-        let fifo = self.pts_q.pop_front();
+        let fifo = self.tracker.on_output();
         let pts_us = if t100 > 0 { (t100 / 10) as u64 } else { fifo.unwrap_or(0) };
         let data = ensure_parameter_sets(data, &self.seq_header);
         let keyframe = annexb_is_keyframe(&data);
@@ -455,10 +455,12 @@ impl Inner {
                     match unsafe { ev.GetType() }.unwrap_or(0) {
                         t if t == METransformNeedInput.0 as u32 => self.need_input += 1,
                         t if t == METransformHaveOutput.0 as u32 => {
+                            // pull_output() accounts the output (inflight / timestamp queue) itself.
                             if let Some(u) = self.pull_output()? {
                                 self.pending.push_back(u);
+                            } else {
+                                self.tracker.on_output();
                             }
-                            self.inflight = self.inflight.saturating_sub(1);
                         }
                         _ => {}
                     }
@@ -507,14 +509,22 @@ impl Inner {
         if force_key {
             set_codec(&self.codec, &CODECAPI_AVEncVideoForceKeyFrame, VARIANT::from(1u32), "keyframe");
         }
-        self.pts_q.push_back(frame.qpc_us);
         if self.is_async {
             unsafe { self.transform.ProcessInput(0, &sample, 0) }.map_err(|e| err("ProcessInput", e))?;
             self.need_input = self.need_input.saturating_sub(1);
-            self.inflight += 1;
-            // Low-latency hardware encoders answer 1:1; wait (bounded) for this frame's output.
-            self.wait_until(OUTPUT_TIMEOUT, |s| s.inflight == 0)?;
+            self.tracker.on_input(frame.qpc_us);
+            // Low-latency hardware encoders answer 1:1; wait (bounded) for this frame's output. No output
+            // in time = the encoder skipped the frame (rate control / driver quirk): resync instead of
+            // leaving `inflight` stuck, which would make every later frame wait the full timeout.
+            let budget = self.tracker.wait_budget(OUTPUT_TIMEOUT, SKIP_OUTPUT_TIMEOUT);
+            if !self.wait_until(budget, |s| s.tracker.inflight() == 0)? {
+                eprintln!("vsbl-capture: MFT sem saída para um frame (descartado pelo encoder?); ressincronizando");
+                self.tracker
+                    .on_timeout()
+                    .map_err(|n| CaptureError::Video(format!("MFT sem saída há {n} frames seguidos (travado)")))?;
+            }
         } else {
+            self.tracker.push_pts(frame.qpc_us);
             match unsafe { self.transform.ProcessInput(0, &sample, 0) } {
                 Ok(()) => {}
                 Err(e) if e.code() == MF_E_NOTACCEPTING => {

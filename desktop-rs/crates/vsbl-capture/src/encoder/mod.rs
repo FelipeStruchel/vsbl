@@ -42,6 +42,74 @@ pub(crate) fn gop_frames(fps: u32) -> u32 {
     fps.max(1).saturating_mul(30)
 }
 
+// ---------- input/output bookkeeping of an async encoder (platform independent, unit-testable) ----------
+
+/// Upper bound of remembered capture timestamps (only a fallback for outputs without a sample time).
+const MAX_PTS_QUEUE: usize = 16;
+/// Consecutive input frames that produced no output before the encoder is declared dead.
+const MAX_SKIP_STREAK: u32 = 5;
+
+/// Tracks how many inputs still await an output, so a frame the encoder legitimately swallows (CBR rate
+/// control skip, driver quirk) cannot leave the counter stuck and make every later frame wait the full
+/// timeout.
+#[derive(Debug, Default)]
+#[cfg_attr(not(windows), allow(dead_code))] // used by the Windows-only encoders
+pub(crate) struct OutputTracker {
+    inflight: u32,
+    skip_streak: u32,
+    pts: std::collections::VecDeque<u64>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl OutputTracker {
+    pub fn inflight(&self) -> u32 {
+        self.inflight
+    }
+    #[cfg(test)]
+    pub fn pts_len(&self) -> usize {
+        self.pts.len()
+    }
+    /// A frame was handed to the encoder.
+    pub fn on_input(&mut self, pts_us: u64) {
+        self.inflight += 1;
+        self.push_pts(pts_us);
+    }
+    /// Remembers a timestamp without counting it in flight (synchronous encoders). Bounded.
+    pub fn push_pts(&mut self, pts_us: u64) {
+        if self.pts.len() >= MAX_PTS_QUEUE {
+            self.pts.pop_front();
+        }
+        self.pts.push_back(pts_us);
+    }
+    /// An output was produced: returns the oldest remembered capture timestamp.
+    pub fn on_output(&mut self) -> Option<u64> {
+        self.inflight = self.inflight.saturating_sub(1);
+        self.skip_streak = 0;
+        self.pts.pop_front()
+    }
+    /// The wait for this frame's output timed out: treat the frame as skipped and resynchronise. Returns
+    /// `Err(streak)` once too many frames in a row produced nothing (the encoder is stuck, not skipping).
+    pub fn on_timeout(&mut self) -> Result<(), u32> {
+        self.inflight = 0;
+        self.pts.clear();
+        self.skip_streak += 1;
+        if self.skip_streak >= MAX_SKIP_STREAK {
+            Err(self.skip_streak)
+        } else {
+            Ok(())
+        }
+    }
+    /// How long to wait for the next output: the full budget normally, a short one right after a skip so a
+    /// still-skipping encoder does not stall the capture thread for `full` on every frame.
+    pub fn wait_budget(&self, full: std::time::Duration, short: std::time::Duration) -> std::time::Duration {
+        if self.skip_streak == 0 {
+            full
+        } else {
+            short
+        }
+    }
+}
+
 // ---------- Annex B helpers (platform independent) ----------
 
 /// NAL unit types (`nal_unit_type`) of every NAL in an Annex B buffer, in order.
