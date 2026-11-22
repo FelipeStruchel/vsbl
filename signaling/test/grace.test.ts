@@ -45,6 +45,7 @@ async function setup(slug = "grace-room") {
   const host = await connect();
   host.emit("join-room", { slug, clientId: "host-client", resume: true });
   const hj = await once<any>(host, "room-joined");
+  expect(typeof hj.resumeToken).toBe("string");
   host.emit("start-sharing");
   const viewer = await connect();
   viewer.emit("join-room", { slug, clientId: "viewer-client" });
@@ -52,17 +53,58 @@ async function setup(slug = "grace-room") {
   await once(host, "peer-joined");
   const events: string[] = [];
   for (const ev of ["peer-left", "peer-joined", "peer-stopped-sharing"]) viewer.on(ev, (m) => events.push(`${ev}:${m.id}`));
-  return { host, viewer, hostId: hj.selfId as string, viewerId: vj.selfId as string, events, slug };
+  return { host, viewer, hostToken: hj.resumeToken as string, hostId: hj.selfId as string, viewerId: vj.selfId as string, events, slug };
 }
+
+describe("resume token (takeover authorisation)", () => {
+  it("a join with only slug + the victim's clientId + resume:true does NOT take over a password room peer", async () => {
+    const host = await connect();
+    host.emit("join-room", { slug: "secret-room", password: "pw", clientId: "host-client", resume: true });
+    const hj = await once<any>(host, "room-joined");
+    const attacker = await connect();
+    attacker.emit("join-room", { slug: "secret-room", clientId: "host-client", resume: true });
+    const err = await once<any>(attacker, "error-msg");
+    expect(err.code).toBe("password-required");
+    await sleep(50);
+    expect(host.connected).toBe(true); // victim not kicked
+    expect(hj.selfId).toBeTruthy();
+  });
+
+  it("a wrong or missing resumeToken does not take over, even with the right password", async () => {
+    const host = await connect();
+    host.emit("join-room", { slug: "secret-room", password: "pw", clientId: "host-client", resume: true });
+    const hj = await once<any>(host, "room-joined");
+    for (const resumeToken of [undefined, "nope"]) {
+      const other = await connect();
+      other.emit("join-room", { slug: "secret-room", password: "pw", clientId: "host-client", resume: true, resumeToken });
+      const oj = await once<any>(other, "room-joined");
+      expect(oj.selfId).not.toBe(hj.selfId);
+      expect(oj.resumeToken).not.toBe(hj.resumeToken);
+    }
+    expect(host.connected).toBe(true);
+  });
+
+  it("the legitimate token resumes a password room peer without sending the password", async () => {
+    const host = await connect();
+    host.emit("join-room", { slug: "secret-room", password: "pw", clientId: "host-client", resume: true });
+    const hj = await once<any>(host, "room-joined");
+    drop(host);
+    const h2 = await connect();
+    h2.emit("join-room", { slug: "secret-room", clientId: "host-client", resume: true, resumeToken: hj.resumeToken });
+    const j2 = await once<any>(h2, "room-joined");
+    expect(j2.selfId).toBe(hj.selfId);
+    expect(j2.resumeToken).toBe(hj.resumeToken);
+  });
+});
 
 describe("peer grace period on abnormal disconnect", () => {
   it("a drop shorter than the grace never reaches viewers, and signaling keeps relaying both ways", async () => {
-    const { host, viewer, hostId, viewerId, events, slug } = await setup();
+    const { hostToken, host, viewer, hostId, viewerId, events, slug } = await setup();
     drop(host);
     await sleep(100);
 
     const host2 = await connect();
-    host2.emit("join-room", { slug, clientId: "host-client", resume: true });
+    host2.emit("join-room", { slug, clientId: "host-client", resume: true, resumeToken: hostToken });
     const hj2 = await once<any>(host2, "room-joined");
     expect(hj2.selfId).toBe(hostId); // stable id
     expect(hj2.peers.map((p: any) => p.id)).toEqual([viewerId]);
@@ -140,16 +182,16 @@ describe("peer grace period on abnormal disconnect", () => {
   });
 
   it("two quick drops in a row stay within a fresh grace each time", async () => {
-    const { host, viewer, hostId, viewerId, events, slug } = await setup();
+    const { hostToken, host, viewer, hostId, viewerId, events, slug } = await setup();
     drop(host);
     await sleep(250);
     const h2 = await connect();
-    h2.emit("join-room", { slug, clientId: "host-client", resume: true });
+    h2.emit("join-room", { slug, clientId: "host-client", resume: true, resumeToken: hostToken });
     expect((await once<any>(h2, "room-joined")).selfId).toBe(hostId);
     drop(h2);
     await sleep(250); // > GRACE since the first drop, < GRACE since the second
     const h3 = await connect();
-    h3.emit("join-room", { slug, clientId: "host-client", resume: true });
+    h3.emit("join-room", { slug, clientId: "host-client", resume: true, resumeToken: hostToken });
     expect((await once<any>(h3, "room-joined")).selfId).toBe(hostId);
     const got = once<any>(viewer, "signal");
     h3.emit("signal", { to: viewerId, data: 3 });
@@ -159,9 +201,9 @@ describe("peer grace period on abnormal disconnect", () => {
   });
 
   it("a rejoin while the old socket is still considered alive takes over and kicks the stale socket without peer-left", async () => {
-    const { host, viewer, hostId, viewerId, events, slug } = await setup();
+    const { hostToken, host, viewer, hostId, viewerId, events, slug } = await setup();
     const h2 = await connect();
-    h2.emit("join-room", { slug, clientId: "host-client", resume: true });
+    h2.emit("join-room", { slug, clientId: "host-client", resume: true, resumeToken: hostToken });
     expect((await once<any>(h2, "room-joined")).selfId).toBe(hostId);
     await sleep(GRACE + 200);
     expect(events).toEqual([]);
@@ -172,10 +214,10 @@ describe("peer grace period on abnormal disconnect", () => {
   });
 
   it("an explicit disconnect of the resumed socket still emits peer-left immediately", async () => {
-    const { host, viewer, hostId, slug } = await setup();
+    const { hostToken, host, viewer, hostId, slug } = await setup();
     drop(host);
     const h2 = await connect();
-    h2.emit("join-room", { slug, clientId: "host-client", resume: true });
+    h2.emit("join-room", { slug, clientId: "host-client", resume: true, resumeToken: hostToken });
     await once(h2, "room-joined");
     const left = once<any>(viewer, "peer-left");
     h2.disconnect();

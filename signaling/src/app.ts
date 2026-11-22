@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type Server as HttpServer } from "node:http";
 import { Server as IOServer } from "socket.io";
 import type { Pool } from "pg";
@@ -23,10 +24,24 @@ export const DEFAULT_PEER_GRACE_MS = 8000;
 const ABNORMAL_REASONS = new Set(["transport close", "ping timeout", "transport error"]);
 
 interface Resumable {
-  key: string; // `${slug}\0${clientId}`
+  key: string; // `${slug}\0${clientId}\0${token}`
   slug: string;
   socketId: string; // the socket currently carrying this peer
+  /** Secret issued in `room-joined`; a takeover must present it. Proves the
+   * resuming socket is the one that already passed the room's password gate
+   * (the clientId alone is a long-lived device token, not a room credential). */
+  token: string;
   timer?: NodeJS.Timeout;
+}
+
+function regKey(slug: string, clientId: string, token: string): string {
+  return `${slug}\0${clientId}\0${token}`;
+}
+
+function tokensEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ba.length === bb.length && timingSafeEqual(ba, bb);
 }
 
 export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServer } {
@@ -64,7 +79,14 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
     socket.on(
       "join-room",
       async (
-        payload: { slug?: unknown; password?: unknown; clientId?: unknown; username?: unknown; resume?: unknown } = {},
+        payload: {
+          slug?: unknown;
+          password?: unknown;
+          clientId?: unknown;
+          username?: unknown;
+          resume?: unknown;
+          resumeToken?: unknown;
+        } = {},
       ) => {
         try {
           const slug = payload?.slug;
@@ -78,14 +100,24 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
           // A socket already in another room is moved: tear the old membership down
           // first so it is not left behind as a phantom peer.
           const resume = payload?.resume === true && clientId !== undefined;
-          const key = resume ? `${slug}\0${clientId}` : undefined;
+          const resumeToken = typeof payload?.resumeToken === "string" ? payload.resumeToken : undefined;
           // Resume: the same clientId re-joining the same room takes over its
           // previous peer (in grace after a drop, or still looking alive on a
           // half-open socket) and keeps ITS id, so nobody else in the room ever
           // sees the peer leave and come back.
-          const resumedId = key !== undefined ? byKey.get(key) : undefined;
-          if (resumedId !== undefined && resumedId !== pid() && (await rooms.roomOf(resumedId)) === slug) {
-            const reg = resumables.get(resumedId)!;
+          // Looked up BY the token (a join presenting none/a wrong one never finds a registration, and a
+          // token-less join cannot shadow the legitimate registration of the same clientId).
+          const resumedId =
+            resume && resumeToken !== undefined ? byKey.get(regKey(slug, clientId!, resumeToken)) : undefined;
+          const candidate = resumedId !== undefined ? resumables.get(resumedId) : undefined;
+          if (
+            resumedId !== undefined &&
+            candidate !== undefined &&
+            tokensEqual(resumeToken!, candidate.token) &&
+            resumedId !== pid() &&
+            (await rooms.roomOf(resumedId)) === slug
+          ) {
+            const reg = candidate;
             if (reg.timer) clearTimeout(reg.timer);
             reg.timer = undefined;
             const stale = reg.socketId;
@@ -115,15 +147,24 @@ export function createApp(cfg: AppConfig): { httpServer: HttpServer; io: IOServe
           }
           const self = result;
           void socket.join(slug);
-          if (key !== undefined) {
+          let issuedToken: string | undefined;
+          if (resume) {
+            // A resumed socket keeps the token it presented; a fresh join gets a new one.
+            const kept = resumables.get(pid());
+            issuedToken =
+              kept && resumeToken !== undefined && tokensEqual(resumeToken, kept.token)
+                ? kept.token
+                : randomBytes(24).toString("base64url");
             unregister(pid());
-            resumables.set(pid(), { key, slug, socketId: socket.id });
+            const key = regKey(slug, clientId!, issuedToken);
+            resumables.set(pid(), { key, slug, socketId: socket.id, token: issuedToken });
             byKey.set(key, pid());
           } else if (resumables.get(pid())?.socketId === socket.id) {
             unregister(pid()); // re-joined without opting in: back to plain semantics
           }
           socket.emit("room-joined", {
             selfId: pid(),
+            ...(issuedToken !== undefined ? { resumeToken: issuedToken } : {}),
             isOwner: self.isOwner,
             username: self.username,
             roomCreated: self.roomCreated,
