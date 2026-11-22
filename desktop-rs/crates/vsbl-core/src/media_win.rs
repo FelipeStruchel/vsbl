@@ -66,7 +66,7 @@ impl VideoPump {
             }
             Err(e) => {
                 self.errors += 1;
-                if self.errors <= 3 || self.errors % 60 == 0 {
+                if self.errors <= 3 || self.errors.is_multiple_of(60) {
                     eprintln!("vsbl-core: encode error #{}: {e}", self.errors);
                 }
                 if self.errors >= MAX_ENCODE_ERRORS {
