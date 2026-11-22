@@ -8,6 +8,9 @@ if (!Number.isFinite(port)) throw new Error("PORT must be a number");
 const turnTtlSeconds = Number(process.env.TURN_TTL_SECONDS ?? 43200);
 if (!Number.isFinite(turnTtlSeconds)) throw new Error("TURN_TTL_SECONDS must be a number");
 
+const peerGraceMs = Number(process.env.PEER_GRACE_MS ?? 8000);
+if (!Number.isFinite(peerGraceMs) || peerGraceMs < 0) throw new Error("PEER_GRACE_MS must be a non-negative number");
+
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL must be set");
 
@@ -20,6 +23,7 @@ const { httpServer } = createApp({
   turnHost: process.env.TURN_HOST ?? "localhost",
   turnTtlSeconds,
   pool,
+  peerGraceMs,
 });
 
 httpServer.listen(port, () => {
