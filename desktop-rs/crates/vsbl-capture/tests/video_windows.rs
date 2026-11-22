@@ -15,7 +15,8 @@ fn lists_at_least_one_monitor() {
 
 #[test]
 fn primary_monitor_30fps_is_steady() {
-    let frames: Arc<Mutex<Vec<(Instant, u64, u32, u32)>>> = Arc::new(Mutex::new(vec![]));
+    type FrameLog = Arc<Mutex<Vec<(Instant, u64, u32, u32)>>>;
+    let frames: FrameLog = Arc::new(Mutex::new(vec![]));
     let f2 = frames.clone();
     let before = qpc_now_us();
     let cap = VideoCapture::start(

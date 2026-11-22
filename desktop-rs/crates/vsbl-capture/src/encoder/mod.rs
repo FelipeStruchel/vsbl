@@ -37,6 +37,7 @@ pub struct EncodedUnit {
 }
 
 /// GOP length used by every backend: long, keyframes come on demand (`request_keyframe`).
+#[cfg_attr(not(windows), allow(dead_code))] // used by the Windows-only encoders
 pub(crate) fn gop_frames(fps: u32) -> u32 {
     fps.max(1).saturating_mul(30)
 }

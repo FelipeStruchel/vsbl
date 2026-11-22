@@ -7,7 +7,11 @@ use std::time::{Duration, Instant};
 use vsbl_capture::audio::{LoopbackCapture, CHANNELS, SAMPLE_RATE};
 use vsbl_capture::CaptureError;
 
-fn noop_frames() -> Box<dyn FnMut(&[f32]) + Send> {
+type ErrLog = Arc<Mutex<Vec<CaptureError>>>;
+
+type FramesCb = Box<dyn FnMut(&[f32]) + Send>;
+
+fn noop_frames() -> FramesCb {
     Box::new(|_| {})
 }
 fn noop_err() -> Box<dyn FnMut(CaptureError) + Send> {
@@ -40,6 +44,7 @@ fn second_start_on_same_instance_fails() {
     assert!(second.is_err());
     c.stop();
     let _ = target.kill();
+    let _ = target.wait();
 }
 
 #[test]
@@ -53,7 +58,7 @@ fn stop_without_start_is_fine() {
 #[test]
 fn killing_target_during_capture_reports_error() {
     let mut target = spawn_silent_target();
-    let errors: Arc<Mutex<Vec<CaptureError>>> = Arc::default();
+    let errors: ErrLog = Arc::default();
     let e2 = errors.clone();
     let mut c = LoopbackCapture::new();
     c.start(
@@ -75,7 +80,7 @@ fn killing_target_during_capture_reports_error() {
     let errs = errors.lock().unwrap();
     assert!(!errs.is_empty(), "on_error was not called after target died");
     assert!(
-        errs.iter().any(|e| *e == CaptureError::DeadPid(pid)),
+        errs.contains(&CaptureError::DeadPid(pid)),
         "unexpected errors: {errs:?}"
     );
 }
@@ -145,6 +150,7 @@ fn include_mode_captures_tone_from_other_process() {
     std::thread::sleep(Duration::from_millis(2200));
     c.stop();
     let _ = player.kill();
+    let _ = player.wait();
     let got = frames.load(Ordering::SeqCst);
     assert!(got >= SAMPLE_RATE as usize, "only {got} frames");
     assert!(*peak.lock().unwrap() > 0.0, "all-zero audio");

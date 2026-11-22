@@ -4,7 +4,7 @@
 /// BGRA (row pitch `stride` bytes) -> planar I420, BT.709 limited range, fixed point.
 /// `w`/`h` must be even. Chroma is the average of each 2x2 block.
 pub fn bgra_to_i420(bgra: &[u8], stride: usize, w: usize, h: usize, out: &mut Vec<u8>) {
-    debug_assert!(w % 2 == 0 && h % 2 == 0);
+    debug_assert!(w.is_multiple_of(2) && h.is_multiple_of(2));
     let (ysz, csz) = (w * h, (w / 2) * (h / 2));
     out.resize(ysz + 2 * csz, 0);
     let (yp, rest) = out.split_at_mut(ysz);
@@ -12,7 +12,7 @@ pub fn bgra_to_i420(bgra: &[u8], stride: usize, w: usize, h: usize, out: &mut Ve
     for y in 0..h {
         let row = &bgra[y * stride..y * stride + w * 4];
         let yrow = &mut yp[y * w..(y + 1) * w];
-        for (x, px) in row.chunks_exact(4).enumerate() {
+        for (x, px) in row.as_chunks::<4>().0.iter().enumerate() {
             let (b, g, r) = (px[0] as i32, px[1] as i32, px[2] as i32);
             yrow[x] = (((47 * r + 157 * g + 16 * b + 128) >> 8) + 16).clamp(0, 255) as u8;
         }
