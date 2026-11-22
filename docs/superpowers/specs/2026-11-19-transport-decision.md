@@ -335,3 +335,10 @@ Sem perda (9b): ~48/55/61 ms.  A corrida 60-r3 teve rajada de perda real: 556 pa
 - **Motores: sem diferenca clara.** p50 e p95 praticamente iguais (rs 91-102 / lw 90-97 a 30 e 60 fps), p99 rs 121-175 vs lw 109-176; lw teve a pior corrida (60-r3) mas rs 60-r1/r2 tambem passaram de 160 ms de p99. Com n=3 e perda aleatoria nao ha base para dizer que um degrada menos. O offset de ~12 ms de lw sem perda (fase do vsync) e menor que o ruido sob perda. libwebrtc usa mais CPU (11.5-13 % a 30, 18-22 % a 60 contra 9.5-10 % e 16-19 %).
 - **Nao observamos freeze longo** (max de latencia < 330 ms em 14 de 15 corridas; 1 corrida lw 630 ms; 1 rs sem ext 546 ms), mas isso nao e medicao de freeze real (ver acima).
 - Limites: perda uniforme aleatoria e atraso fixo em loopback; sem jitter, sem reordenacao, sem rajadas controladas, sem limite de banda, sem TURN/Internet real; harness mede ate o callback rVFC no Chrome headless (sem scan-out). Resultado serve para comparar as duas engines e o 0/0 entre si, nao como numero absoluto de campo. Sem decisao aqui (Task 10).
+
+## Decisão (Gate 2, Task 10) — 2026-11-21
+
+**Escolhido pelo usuário: libwebrtc** (crate `libwebrtc` da LiveKit, passthrough de H.264 pré-codificado do NVENC).
+Motivo: latência equivalente ao webrtc-rs sob perda (n=3, ruído), GCC pronto e testado em campo, receive path funcionando; custo aceito: ~25 MB, build mais frágil.
+Condições registradas: (1) toolchain de release com VS2022 >= 17.14 (remove o patch de abseil, o NTDDI_WIN11_GE e os stubs `__std_*`); (2) fixar versão+hash do prebuilt; (3) patch C++ do playout-delay de envio versionado no repo; (4) revisão de licença H.264/FFmpeg antes de distribuir; (5) teste com limite de banda e PLI do navegador ainda pendentes (Gate A).
+webrtc-rs permanece como fallback documentado.
