@@ -1,17 +1,20 @@
 services:
-  caddy:
-    build: { context: ., dockerfile: caddy/Dockerfile }
-    ports: ["80:80", "443:443"]
-    environment:
-      DOMAIN: ${DOMAIN}
+  # Static web build + /download/ + /socket.io proxy, plain HTTP on :80.
+  # No host ports: the reverse proxy that owns 80/443 on the box (outside this
+  # repo) reaches it as `vsbl-site:80` on the external `caddy` network
+  # (`docker network create caddy` once per host).
+  site:
+    build: { context: ., dockerfile: site/Dockerfile }
+    expose: ["80"]
     volumes:
-      - caddy_data:/data
-      - caddy_config:/config
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # A sibling directory, outside the repo checkout, so `rsync --delete`
       # from a deploy never touches it -- the installer is uploaded here
       # directly and survives redeploys.
       - ../vsbl-downloads:/srv-downloads:ro
+    networks:
+      default: {}
+      caddy:
+        aliases: [vsbl-site]
     depends_on: [signaling]
     restart: unless-stopped
 
@@ -47,6 +50,9 @@ services:
     restart: unless-stopped
 
 volumes:
-  caddy_data:
-  caddy_config:
   postgres_data:
+
+networks:
+  caddy:
+    external: true
+    name: ${CADDY_NETWORK:-caddy}

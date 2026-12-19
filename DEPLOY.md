@@ -4,7 +4,15 @@ Target: `vmi3248034.contaboserver.net` (<IP_DA_VPS>), user `<usuario>`, ssh alia
 `minha-vps`. The stack runs rootless via Docker — only step 2 (and the nginx
 restore in **Rollback**) needs `sudo`.
 
-This is the exact cutover runbook (design spec §11 + §12). The live
+This is the exact cutover runbook (design spec §11 + §12).
+
+> **Since the reverse-proxy split:** TLS and ports 80/443 are owned by a separate
+> edge Caddy that serves every site on the VPS (its own private repo, compose and
+> deploy). This stack no longer publishes 80/443: its `site` container serves the
+> web build, `/download/` and the `/socket.io` proxy over plain HTTP and joins the
+> external Docker network `caddy` as `vsbl-site`. The edge proxies the vsbl domain
+> to `vsbl-site:80`. Step 2 below describes the original cutover, when Caddy still
+> lived here; the ACME notes in step 5 now apply to the edge. The live
 `./scripts/smoke.sh` run and the §14 acceptance walk happen here **on the VPS** —
 that is Task 10, executed by a human after this task lands.
 
@@ -58,23 +66,26 @@ sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" .env
 `.env` keys (from `.env.example`): `DOMAIN`, `TURN_SECRET`, `POSTGRES_PASSWORD` (added by
 spec 2 — the `postgres` service and `signaling`'s `DATABASE_URL` both read it; an empty
 value means the `postgres` container comes up with a blank password). Compose passes
-`TURN_SECRET` to `signaling` and `coturn`, and `DOMAIN` to `caddy` and as `signaling`'s
+`TURN_SECRET` to `signaling` and `coturn`, and `DOMAIN` as `signaling`'s
 `TURN_HOST`.
 
 ## 5. Build and start
 
 ```bash
+docker network inspect caddy >/dev/null 2>&1 || docker network create caddy
 docker compose up -d --build
-docker compose ps            # caddy, signaling, coturn, postgres all "running"
-docker compose logs -f caddy # watch for the Let's Encrypt cert being issued
+docker compose ps            # site, signaling, coturn, postgres all "running"
 ```
+
+The edge Caddy (separate repo) must route the vsbl domain to `vsbl-site:80`; the
+Let's Encrypt certificate is issued and renewed there.
 
 `signaling` applies every `migrations/*.sql` file (in order) against `postgres` on every
 boot — idempotent, so this is safe on every redeploy, not just the first one. If
 `signaling` crash-loops with `ENOENT` reading `/app/migrations`, the image's Dockerfile
 lost its `COPY migrations/ ./migrations/` step (only `dist/` is copied otherwise).
 
-**Caddy ACME requirements:** the FQDN must resolve publicly to this VPS, and inbound
+**Caddy ACME requirements** (edge Caddy): the FQDN must resolve publicly to this VPS, and inbound
 `:80` **and** `:443` must be open (step 1). Caddy answers the ACME HTTP-01 challenge
 on `:80` and serves TLS on `:443`; no public DNS or no open `:80` → no certificate.
 
@@ -91,7 +102,7 @@ letting Caddy manage TLS.
 }
 ```
 
-`docker-compose.yml` — add to the `caddy` service:
+The edge's compose file — add to its `caddy` service:
 
 ```yaml
     volumes:
@@ -151,7 +162,7 @@ Any failure → treat it as a bug: reproduce, fix in the owning module with a te
 ```bash
 cd ~/vsbl
 docker compose down
-sudo systemctl enable --now nginx
+sudo systemctl enable --now nginx   # only if the edge Caddy is also down
 ```
 
 nginx config was only stopped/disabled, never modified, so it returns as-is. If you

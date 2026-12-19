@@ -34,8 +34,9 @@ decodifica nem grava nada.
 
 ```mermaid
 flowchart LR
+    E[proxy reverso<br/>TLS, fora deste repo]
     subgraph VPS["VPS (Docker Compose)"]
-        C[Caddy<br/>TLS, app web, /download]
+        C[site<br/>app web, /download]
         S[signaling<br/>Node + Socket.IO]
         P[(Postgres<br/>sessões e salas)]
         T[coturn<br/>STUN/TURN]
@@ -47,9 +48,10 @@ flowchart LR
     V1[Espectador<br/>navegador]
     V2[Espectador<br/>navegador]
 
-    H -- sinalização --> C
-    V1 -- sinalização --> C
-    V2 -- sinalização --> C
+    E --> C
+    H -- sinalização --> E
+    V1 -- sinalização --> E
+    V2 -- sinalização --> E
     H == "vídeo + áudio (WebRTC P2P)" ==> V1
     H == "vídeo + áudio (WebRTC P2P)" ==> V2
     H -. "relay só se o P2P falhar" .-> T
@@ -65,7 +67,7 @@ no mínimo.
 | `signaling/` | Servidor de sinalização em Node 24 com Socket.IO. Salas, senhas de sala, sessões por aparelho, período de tolerância na queda, limpeza de salas vazias e emissão das credenciais de TURN. Postgres 17 com `pg` puro e migrações SQL aplicadas no boot. |
 | `desktop/` | App Windows em Electron e React. Reaproveita a camada WebRTC do `web/` por import relativo e soma um addon nativo em C++ para o áudio por processo. Instalador NSIS com atualização automática servida pela própria VPS. |
 | `desktop-rs/` | Motor nativo em Rust, sem Chromium: captura (Windows Graphics Capture e WASAPI), encoder H.264 por hardware com fallback em software, Opus, WebRTC via libwebrtc e cliente Socket.IO. Tudo que é exclusivo do Windows fica atrás de `#[cfg(windows)]`, então compila e testa no Linux. |
-| `caddy/`, `coturn/`, `docker-compose.yml` | A infraestrutura inteira em quatro serviços. |
+| `site/`, `coturn/`, `docker-compose.yml` | A infraestrutura inteira em quatro serviços; o TLS fica com um proxy reverso à parte. |
 | `tools/baseline/` | Bancada de medição de latência e consumo (ver abaixo). |
 | `docs/` | Specs de design, planos de implementação, decisões e medições brutas. |
 
@@ -126,11 +128,15 @@ Abra `http://localhost:5173`, crie uma sala, compartilhe a tela e abra o mesmo l
 A pilha completa, igual à de produção:
 
 ```bash
-cp .env.example .env     # DOMAIN, TURN_SECRET e POSTGRES_PASSWORD (openssl rand -hex 32)
-docker compose up -d --build
-set -a; source .env; set +a
-./scripts/smoke.sh       # para rodar local: DOMAIN=localhost CURL_OPTS="-fsS -k"
+cp .env.example .env          # DOMAIN, TURN_SECRET e POSTGRES_PASSWORD (openssl rand -hex 32)
+docker network create caddy   # uma vez por máquina
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# abra http://localhost:8080
 ```
+
+Em produção não há TLS nem portas 80/443 nesta pilha: um proxy reverso que atende todos os sites da
+máquina fica na frente e fala com o contêiner `site` como `vsbl-site:80` pela rede Docker `caddy`. O
+`./scripts/smoke.sh` confere esse deploy público por HTTPS.
 
 ## Testes
 
@@ -148,11 +154,13 @@ tabelas antes de começar.
 
 Não há registro de imagens nem pipeline: a VPS recebe uma cópia do repositório por `rsync` e reconstrói
 com `docker compose up -d --build`. As migrações do banco rodam sozinhas no boot do servidor de
-sinalização. O Caddy emite o certificado TLS, serve o app web já compilado e encaminha `/socket.io` para
-a sinalização; o coturn roda na rede do host para alcançar a faixa de portas de relay.
+sinalização. O contêiner `site` (Caddy em HTTP puro) serve o app web já compilado e encaminha
+`/socket.io` para a sinalização; o TLS e as portas 80/443 ficam com um proxy reverso separado, que
+atende todos os sites da máquina e chega ao `site` pela rede Docker `caddy`. O coturn roda na rede do
+host para alcançar a faixa de portas de relay.
 
 O instalador do Windows fica numa pasta irmã fora da cópia do repositório, para que o `rsync --delete` de
-um deploy nunca o apague, e o Caddy serve essa pasta em `/download/`. É dali que o `electron-updater` do
+um deploy nunca o apague, e o `site` serve essa pasta em `/download/`. É dali que o `electron-updater` do
 app busca novas versões. O passo a passo completo está em [`DEPLOY.md`](DEPLOY.md) e em
 [`desktop/README.md`](desktop/README.md).
 
