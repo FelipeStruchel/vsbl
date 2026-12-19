@@ -24,14 +24,17 @@ then open the same `/room/<slug>` URL in a second window.
 
 ```bash
 cp .env.example .env          # set DOMAIN + TURN_SECRET (openssl rand -hex 32)
-docker compose up -d --build
-set -a; source .env; set +a
-./scripts/smoke.sh            # add DOMAIN=localhost CURL_OPTS="-fsS -k" for a local run
+docker network create caddy   # once per host
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# open http://localhost:8080
 ```
 
-The three services are `caddy` (TLS edge + static web + `/socket.io` proxy),
-`signaling` (Socket.IO relay + ephemeral TURN credentials), and `coturn`
-(STUN/TURN, host network).
+The services are `site` (static web + `/download/` + `/socket.io` proxy, plain
+HTTP), `signaling` (Socket.IO relay + ephemeral TURN credentials), `postgres`,
+and `coturn` (STUN/TURN, host network). TLS and ports 80/443 are not part of
+this stack: in production a reverse proxy that serves every site on the host
+owns them and reaches `site` as `vsbl-site:80` on the shared `caddy` Docker
+network. `./scripts/smoke.sh` checks that public HTTPS deploy.
 
 ## Tests
 

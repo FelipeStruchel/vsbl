@@ -16,7 +16,7 @@ web/          app do navegador (host + viewer) — Vite, TypeScript puro, Vitest
 desktop/      app nativo Windows (host) — Electron, React 19, esbuild
 signaling/    servidor de sinalização — Node, TypeScript, Socket.IO
 coturn/       config do TURN/STUN (coturn)
-caddy/        reverse proxy / TLS / serve o web build
+site/         contêiner do site: Caddy em HTTP puro servindo o web build, /download/ e /socket.io
 docs/         specs, planos, roadmap
 DEPLOY.md     runbook de deploy (raiz do repo, não em docs/)
 ```
@@ -44,8 +44,11 @@ lá.
   ordem alfabética no boot (`db.ts`'s `migrate()`, sem ferramenta de migração) — um
   arquivo novo (`002_...`, `003_...`) é pego automaticamente, não precisa registrar em
   lugar nenhum.
-- **infra**: Docker Compose (`caddy` + `signaling` + `coturn` + `postgres`), sem Kubernetes
-  nem nada além disso.
+- **infra**: Docker Compose (`site` + `signaling` + `coturn` + `postgres`), sem Kubernetes
+  nem nada além disso. TLS e as portas 80/443 da VPS **não** são deste repo: um Caddy de
+  borda (repo privado próprio da VPS, que serve todos os sites da máquina) fala com o
+  `site` como `vsbl-site:80` pela rede Docker externa `caddy` (`docker network create
+  caddy` uma vez por host). Rodar local: `docker-compose.local.yml` publica `8080:80`.
 
 ## Convenções e armadilhas já mapeadas
 

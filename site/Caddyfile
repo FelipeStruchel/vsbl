@@ -1,0 +1,30 @@
+# Plain-HTTP origin for the vsbl stack. TLS, ports 80/443 and the public
+# hostname live in the reverse proxy in front of it (not part of this repo),
+# which reaches this container as `vsbl-site:80` on the shared `caddy` network.
+{
+	auto_https off
+	admin off
+	servers {
+		# keep the real client IP in X-Forwarded-For when it comes from the proxy
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	encode zstd gzip
+
+	handle /socket.io/* {
+		reverse_proxy signaling:8080
+	}
+
+	handle_path /download/* {
+		root * /srv-downloads
+		file_server
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

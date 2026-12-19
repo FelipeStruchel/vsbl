@@ -1,0 +1,7 @@
+# Local full-stack run without the production reverse proxy:
+#   docker network create caddy   # once
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+# then open http://localhost:8080
+services:
+  site:
+    ports: ["8080:80"]
