@@ -2,8 +2,8 @@
 # sees loss + delay. Runs until the flag file appears (or MaxMinutes), then stops Clumsy by itself.
 #   powershell -ExecutionPolicy Bypass -File impair-window.ps1
 param(
-  [string]$Clumsy = 'C:\Users\<usuario>\vsbl-build\clumsy\clumsy.exe',
-  [string]$Flag = 'C:\Users\<usuario>\vsbl-build\impair.stop',
+  [string]$Clumsy = (Join-Path $env:USERPROFILE 'vsbl-build\clumsy\clumsy.exe'),
+  [string]$Flag = (Join-Path $env:USERPROFILE 'vsbl-build\impair.stop'),
   [int]$LossPct = 2, [int]$DelayMs = 40, [int]$MaxMinutes = 90
 )
 $isAdmin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
