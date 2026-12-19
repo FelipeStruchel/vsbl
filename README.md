@@ -162,3 +162,13 @@ Cada funcionalidade começa como uma spec de design aprovada (`docs/superpowers/
 de tarefas (`docs/superpowers/plans/`) e só então código. Decisões difíceis passam por um "gate" com
 critérios escritos antes da medição. O [`docs/ROADMAP.md`](docs/ROADMAP.md) mostra o que está feito, o
 que está em andamento e o que ficou de fora de propósito.
+
+## Licença
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md). O código é aberto para ler, estudar, modificar e usar sem fins
+comerciais. Uso comercial, inclusive vender o projeto ou um produto feito a partir dele, não é permitido
+sem autorização do autor.
+
+O `webrtc-sys` vendorizado em `desktop-rs/vendor/webrtc-sys/` é da LiveKit e segue sob a
+[Apache 2.0](desktop-rs/vendor/webrtc-sys/LICENSE), com a mudança deste projeto marcada no próprio arquivo
+alterado (`src/peer_connection_factory.cpp`).
